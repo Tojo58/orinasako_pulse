@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>Orinasako.Pulse.Service</AssemblyName>
+    <ApplicationIcon>$(MSBuildThisFileDirectory)../../assets/orinasako-pulse.ico</ApplicationIcon>
     <PackageId>Orinasako.Pulse.Service</PackageId>
     <Description>Windows background service for Orinasako Pulse.</Description>
   </PropertyGroup>

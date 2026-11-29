@@ -1,6 +1,11 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Security;
 using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Runtime.Versioning;
 using Orinasako.Pulse.Client;
+using Orinasako.Pulse.Cli;
 using Orinasako.Pulse.Contracts;
 using System.Text.Json;
 
@@ -18,6 +23,10 @@ if (!OperatingSystem.IsWindows())
 
 try
 {
+    var requiredOperation = PulseCommandElevation.RequiredOperation(args);
+    if (requiredOperation is { } operation && StorageProtocol.RequiresAdministrator(operation) && !IsAdministrator())
+        return RelaunchElevated(args);
+
     var client = new OrinasakoPulseClient();
     switch (args[0].ToLowerInvariant())
     {
@@ -108,7 +117,12 @@ catch (OrinasakoPulseException error)
     Console.Error.WriteLine($"Orinasako Pulse request failed ({error.Code}): {error.Message}");
     return 1;
 }
-catch (Exception error) when (error is ArgumentException or IOException or InvalidOperationException or SecurityException)
+catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+{
+    Console.Error.WriteLine("L’autorisation Windows a été annulée ; aucune opération privilégiée n’a été effectuée.");
+    return 1;
+}
+catch (Exception error) when (error is ArgumentException or IOException or InvalidOperationException or SecurityException or Win32Exception)
 {
     Console.Error.WriteLine($"Orinasako Pulse command failed: {error.Message}");
     return 1;
@@ -132,6 +146,33 @@ static string ReadSecret()
     Console.WriteLine();
     try { return new string(chars, 0, length); }
     finally { CryptographicOperations.ZeroMemory(System.Runtime.InteropServices.MemoryMarshal.AsBytes(chars.AsSpan())); }
+}
+
+[SupportedOSPlatform("windows")]
+static bool IsAdministrator()
+{
+    using var identity = WindowsIdentity.GetCurrent();
+    return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+}
+
+static int RelaunchElevated(IReadOnlyList<string> arguments)
+{
+    var executable = Environment.ProcessPath;
+    if (string.IsNullOrWhiteSpace(executable))
+        throw new InvalidOperationException("Impossible de retrouver l’exécutable Orinasako Pulse à élever.");
+
+    var start = new ProcessStartInfo(executable)
+    {
+        UseShellExecute = true,
+        Verb = "runas",
+        WorkingDirectory = Environment.CurrentDirectory
+    };
+    foreach (var argument in arguments) start.ArgumentList.Add(argument);
+
+    using var process = Process.Start(start)
+        ?? throw new InvalidOperationException("Windows n’a pas démarré Orinasako Pulse avec les droits administrateur.");
+    process.WaitForExit();
+    return process.ExitCode;
 }
 
 static void PrintHelp()

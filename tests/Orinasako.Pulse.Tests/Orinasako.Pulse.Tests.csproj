@@ -15,6 +15,7 @@
     <ProjectReference Include="../../src/Orinasako.Pulse.Contracts/Orinasako.Pulse.Contracts.csproj" />
     <ProjectReference Include="../../src/Orinasako.Pulse.Core/Orinasako.Pulse.Core.csproj" />
     <ProjectReference Include="../../src/Orinasako.Pulse.Client/Orinasako.Pulse.Client.csproj" />
+    <ProjectReference Include="../../src/Orinasako.Pulse.Cli/Orinasako.Pulse.Cli.csproj" />
     <ProjectReference Include="../../src/Orinasako.Pulse.Service/Orinasako.Pulse.Service.csproj" />
     <ProjectReference Include="../../src/Orinasako.Pulse.Transport/Orinasako.Pulse.Transport.csproj" />
     <ProjectReference Include="../../src/Orinasako.Pulse.Collectors/Orinasako.Pulse.Collectors.csproj" />

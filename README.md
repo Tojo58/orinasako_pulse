@@ -6,7 +6,7 @@ The agent works without an Internet connection or remote account. Remote connect
 
 ## System monitoring
 
-The existing service now includes independent Windows system collectors in addition to native SMART. Run `pulse system --json` from an elevated terminal to obtain the storage inventory and system telemetry in one JSON response. A remote server receives only storage by default; to opt into additional categories during pairing, use `pulse connect --server https://inventory.example/api/storage-agent/v1 --collectors cpu,memory,gpu`. To include storage as well, specify `--collectors storage,cpu,memory,gpu`. The backend must support the optional versioned `system` envelope property in OpenAPI before opting in. Existing connections remain storage-only; disconnect and re-enroll to change permissions. See [system monitoring](docs/system-monitoring.md).
+The existing service now includes independent Windows system collectors in addition to native SMART. Run `pulse system --json` to obtain the storage inventory and system telemetry in one JSON response. Commands that need administrator access request Windows consent automatically; the elevated process runs only after the user approves the UAC prompt. A remote server receives only storage by default; to opt into additional categories during pairing, use `pulse connect --server https://inventory.example/api/storage-agent/v1 --collectors cpu,memory,gpu`. To include storage as well, specify `--collectors storage,cpu,memory,gpu`. The backend must support the optional versioned `system` envelope property in OpenAPI before opting in. Existing connections remain storage-only; disconnect and re-enroll to change permissions. See [system monitoring](docs/system-monitoring.md).
 
 ## Components
 
@@ -46,7 +46,7 @@ pulse logs 100
 pulse disconnect <connection-id>
 ```
 
-`connect` asks for the temporary one-time code without echoing it or placing it in shell history/arguments. An administrator must approve connection changes. The agent stores per-server access/refresh credentials and pending deliveries with machine-scoped Windows DPAPI. Tokens are never included in the CLI output or logs.
+`connect` requests administrator consent through Windows UAC when needed, then asks for the temporary one-time code without echoing it or placing it in shell history/arguments. No elevated terminal setup is required. The agent stores per-server access/refresh credentials and pending deliveries with machine-scoped Windows DPAPI. Tokens are never included in the CLI output or logs.
 
 ## Remote protocol
 
