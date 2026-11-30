@@ -1,16 +1,19 @@
 name: Orinasako Pulse CI
 
+# Déclenchement manuel uniquement, depuis Orinasako Dev Tools (request_id). Aucun push ni PR ne lance la CI.
 on:
-  pull_request:
-  push:
-    branches: [dev, main, 'release/v*']
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
+      request_id:
+        description: Identifiant unique de la demande de build
+        required: true
+        type: string
       publish:
         description: 'Publish the exact version from Directory.Build.props'
         type: boolean
         default: false
+
+run-name: Pulse · ${{ inputs.request_id }}
 
 permissions:
   contents: read
