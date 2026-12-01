@@ -15,4 +15,16 @@ public sealed class SessionUserAuthorizationTests
         Assert.False(NamedPipeServer.SameUser(string.Empty, string.Empty));
     }
 
+    [Fact]
+    public void ActiveConsoleSessionUserResolvesToTheInteractiveUsersSid()
+    {
+        // Only meaningful when the test itself runs in the active console session (a developer machine).
+        if (!OperatingSystem.IsWindows() || System.Diagnostics.Process.GetCurrentProcess().SessionId != (int)WTSGetActiveConsoleSessionId()) return;
+        var current = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+        Assert.True(NamedPipeServer.SameUser(current, NamedPipeServer.ActiveSessionUserSid()));
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern uint WTSGetActiveConsoleSessionId();
+
 }

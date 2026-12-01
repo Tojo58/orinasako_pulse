@@ -300,7 +300,8 @@ internal sealed class NamedPipeServer(
 
     [DllImport("kernel32.dll")]
     private static extern uint WTSGetActiveConsoleSessionId();
-    [DllImport("wtsapi32.dll", SetLastError = true)]
+    // Explicit Unicode entry point: the default ANSI resolution returned bytes that PtrToStringUni could not read.
+    [DllImport("wtsapi32.dll", EntryPoint = "WTSQuerySessionInformationW", CharSet = CharSet.Unicode, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool WTSQuerySessionInformation(IntPtr server, uint sessionId,
         int infoClass, out IntPtr buffer, out uint bytesReturned);
@@ -348,7 +349,7 @@ internal sealed class NamedPipeServer(
     }
 
     [SupportedOSPlatform("windows")]
-    private static string? ActiveSessionUserSid()
+    internal static string? ActiveSessionUserSid()
     {
         var session = WTSGetActiveConsoleSessionId();
         if (session == NoActiveConsoleSession) return null;
