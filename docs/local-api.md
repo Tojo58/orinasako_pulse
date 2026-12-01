@@ -73,27 +73,29 @@ Champs `serverUrl`, `enrollmentCode`, `connectionId`, `systemCategories` et `all
 
 Les types cités sont définis dans `Orinasako.Pulse.Contracts`.
 
-| Opération | Entrées | Charge `payload` | Admin requis |
+Les opérations sensibles (toutes sauf `status`, `inventory`, `diagnostics`, `resolvePath` et `subscribe`) sont accessibles à l’utilisateur actif de la session Windows et aux administrateurs élevés ; les autres comptes locaux sont refusés. La CLI `pulse` demande elle-même l’élévation pour ses commandes administratives. Le moniteur du service ne transmet aucun nom de fichier : il marque seulement un dossier à réanalyser.
+
+| Opération | Entrées | Charge `payload` | Accès |
 |---|---|---|---|
-| `status` | aucune | `OrinasakoPulseStatus` : version du service, état `ready`, dernier inventaire, dernière erreur | non |
-| `inventory` | aucune | `PulseSnapshot` : disques, volumes, diagnostics | non |
-| `diagnostics` | `deviceId` | `PulseDisk` du disque demandé ; `device.not_found` s'il n'est pas dans l'inventaire le plus récent | non |
-| `resolvePath` | `path` | `ResolvedStoragePath` : `requestedPath`, `isNetwork`, `physicalDiskIds`, `volumeIds`, `diagnostic` | non |
-| `subscribe` | `waitSeconds` (1–60, défaut 30) | `PulseChange` si un événement arrive, sinon `payload` nul après le délai | non |
-| `refresh` | `force` | `PulseSnapshot` après un nouvel inventaire | oui |
-| `systemReport` | aucune | `SystemReport` : inventaire de stockage et télémétrie système | oui |
-| `logs` | `logLines` (défaut 50) | liste des dernières lignes du journal du service | oui |
-| `connect` | `serverUrl`, `enrollmentCode`, `systemCategories`, `allowStorage` | `RemoteConnectionInfo` | oui |
-| `connectionsList` | aucune | liste des connexions distantes | oui |
-| `disconnect` | `connectionId` | `PulseControlResult` | oui |
-| `sync` | aucune | résultat de synchronisation distante | oui |
-| `fileWatchConfigure` | `fileWatch.consumer`, `fileWatch.roots` | `true` | oui |
-| `fileWatchStatus` | `fileWatch.consumer` | liste de `FileWatchStatus` (racine, révision, complet, curseur, hors ligne) | oui |
-| `fileInventoryPage` | `fileWatch.consumer`, `root`, `revision`, `offset` | `FileInventoryPage` : statut, entrées, `nextOffset` (nul en fin) | oui |
-| `fileChanges` | `fileWatch.consumer`, `root`, `cursor` | `FileChangePage` : curseur, `resetRequired`, changements | oui |
-| `fileWatchRefresh` | `fileWatch.consumer`, `root` | `true` | oui |
-| `fileWatchPauseVolume` | `fileWatch.consumer`, `root` (lecteur entier, ex. `D:\`) | `true` après pause de 60 s | oui |
-| `directories` | `path` (dossier absolu) | liste des sous-dossiers directs, chemins complets, triés, 300 au maximum ; listée avec les droits de l'utilisateur actif | non pour l'utilisateur de la session active ; oui pour les autres appelants |
+| `status` | aucune | `OrinasakoPulseStatus` : version du service, état `ready`, dernier inventaire, dernière erreur | tout appelant local |
+| `inventory` | aucune | `PulseSnapshot` : disques, volumes, diagnostics | tout appelant local |
+| `diagnostics` | `deviceId` | `PulseDisk` du disque demandé ; `device.not_found` s'il n'est pas dans l'inventaire le plus récent | tout appelant local |
+| `resolvePath` | `path` | `ResolvedStoragePath` : `requestedPath`, `isNetwork`, `physicalDiskIds`, `volumeIds`, `diagnostic` | tout appelant local |
+| `subscribe` | `waitSeconds` (1–60, défaut 30) | `PulseChange` si un événement arrive, sinon `payload` nul après le délai | tout appelant local |
+| `refresh` | `force` | `PulseSnapshot` après un nouvel inventaire | utilisateur actif ou administrateur |
+| `systemReport` | aucune | `SystemReport` : inventaire de stockage et télémétrie système | utilisateur actif ou administrateur |
+| `logs` | `logLines` (défaut 50) | liste des dernières lignes du journal du service | utilisateur actif ou administrateur |
+| `connect` | `serverUrl`, `enrollmentCode`, `systemCategories`, `allowStorage` | `RemoteConnectionInfo` | utilisateur actif ou administrateur |
+| `connectionsList` | aucune | liste des connexions distantes | utilisateur actif ou administrateur |
+| `disconnect` | `connectionId` | `PulseControlResult` | utilisateur actif ou administrateur |
+| `sync` | aucune | résultat de synchronisation distante | utilisateur actif ou administrateur |
+| `fileWatchConfigure` | `fileWatch.consumer`, `fileWatch.roots` | `true` | utilisateur actif ou administrateur |
+| `fileWatchStatus` | `fileWatch.consumer` | liste de `FileWatchStatus` (racine, révision, complet, curseur, hors ligne) | utilisateur actif ou administrateur |
+| `fileInventoryPage` | `fileWatch.consumer`, `root`, `revision`, `offset` | `FileInventoryPage` : statut, entrées, `nextOffset` (nul en fin) | utilisateur actif ou administrateur |
+| `fileChanges` | `fileWatch.consumer`, `root`, `cursor` | `FileChangePage` : curseur, `resetRequired`, changements | utilisateur actif ou administrateur |
+| `fileWatchRefresh` | `fileWatch.consumer`, `root` | `true` | utilisateur actif ou administrateur |
+| `fileWatchPauseVolume` | `fileWatch.consumer`, `root` (lecteur entier, ex. `D:\`) | `true` après pause de 60 s | utilisateur actif ou administrateur |
+| `directories` | `path` (dossier absolu) | liste des sous-dossiers directs, chemins complets, triés, 300 au maximum ; listée avec les droits de l'utilisateur actif | utilisateur actif ou administrateur |
 
 Remarques :
 
@@ -110,7 +112,7 @@ Remarques :
 | `request.invalid_argument` | Un argument n'est pas valide pour l'opération. Le message décrit le problème. |
 | `request.unsupported_operation` | Opération inconnue. |
 | `protocol.incompatible_major` | `contractMajor` différent de `2`. |
-| `access.administrator_required` | Opération réservée aux administrateurs élevés. |
+| `access.administrator_required` | Opération réservée à l’utilisateur actif de la session ou à un administrateur élevé. |
 | `inventory.not_ready` | Premier inventaire pas encore terminé. |
 | `device.not_found` | Disque demandé inconnu. |
 | `session.unavailable` | Aucune session utilisateur active ne peut exécuter la lecture demandée (`directories`). Le client doit afficher l'indisponibilité, jamais une liste vide. |

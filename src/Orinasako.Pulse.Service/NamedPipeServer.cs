@@ -156,7 +156,7 @@ internal sealed class NamedPipeServer(
             return;
         }
 
-        if (PulseProtocol.RequiresAdministrator(request.Operation) && !AuthorizedForAdministrativeOperation(pipe, request.Operation))
+        if (PulseProtocol.RequiresAdministrator(request.Operation) && !AuthorizedForSensitiveOperation(pipe))
         {
             await WriteFrameAsync(pipe, PulseContractJson.Failure(request.RequestId, "access.administrator_required",
                 "Run this Orinasako Pulse command from an elevated Administrator session."), token);
@@ -313,15 +313,14 @@ internal sealed class NamedPipeServer(
     private const uint TokenDuplicate = 0x0002;
 
     [SupportedOSPlatform("windows")]
-    private bool AuthorizedForAdministrativeOperation(NamedPipeServerStream pipe, PulseOperation operation)
+    // Sensitive operations belong to the active Windows session user or to an elevated administrator.
+    // The pulse CLI asks for elevation for its administrative commands; the service does not require it from the user.
+    private bool AuthorizedForSensitiveOperation(NamedPipeServerStream pipe)
     {
-        if (PulseProtocol.AllowsActiveSessionUser(operation))
+        try { if (SameUser(ClientUserSid(pipe), ActiveSessionUserSid())) return true; }
+        catch (Exception error) when (error is not OperationCanceledException)
         {
-            try { if (SameUser(ClientUserSid(pipe), ActiveSessionUserSid())) return true; }
-            catch (Exception error) when (error is not OperationCanceledException)
-            {
-                logger.LogWarning("Active session user check failed closed ({Type}, 0x{HResult:X8}).", error.GetType().Name, error.HResult);
-            }
+            logger.LogWarning("Active session user check failed closed ({Type}, 0x{HResult:X8}).", error.GetType().Name, error.HResult);
         }
         return CanRunAdministratorOperation(pipe);
     }

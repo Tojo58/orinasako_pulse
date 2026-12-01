@@ -44,7 +44,7 @@ See the OpenAPI spec and `examples/server-dotnet/README.md` for an example recei
 
 ## Local consumer permissions
 
-Authenticated local users may read status, the cached inventory and diagnostics, resolve paths and subscribe to device changes without elevation. Fresh hardware collection, system reports, remote connection administration, remote synchronization and service logs require an elevated administrator. Local volume labels, mount paths and network share names (`remoteName`) are not sent to remote servers.
+Authenticated local users may read status, the cached inventory and diagnostics, resolve paths and subscribe to device changes without elevation. Other operations (fresh hardware collection, system reports, remote connection administration, remote synchronization, service logs and file watching) are reserved for the active Windows session user or an elevated administrator; the `pulse` command asks for elevation for its administrative commands. Local volume labels, mount paths and network share names (`remoteName`) are not sent to remote servers.
 
 The local volume contract may expose a `localMountFingerprint` (SHA-256 of a normalized Windows volume GUID path, domain-separated by `volume:`) for consumers to verify a mount immediately before a filesystem operation. It is never included in remote telemetry. Local FireWire, SD and MMC bus distinctions map to `other` for the existing remote v2 wire schema.
 
@@ -54,4 +54,4 @@ Administrative local IPC only: configure named consumers with up to 32 absolute 
 
 Local root identity and active Windows principal are bound to the baseline. A different principal or replacement volume is not allowed to erase that baseline; an administrator must explicitly unregister and re-register to change ownership. USN records are read-only and never transferred remotely. See Microsoft's FSCTL_READ_USN_JOURNAL and Walking a Buffer of Change Journal Records documentation.
 
-An administrator may pause filesystem monitoring on a drive root for 60 seconds to release watcher handles and cancel active inventory workers before an external application performs a safe ejection. This operation neither ejects nor writes to the drive. The consumer remains responsible for the actual transactional removal checks. The CLI can configure, inspect and clear independent subscriptions.
+An administrator or the active session user may pause filesystem monitoring on a drive root for 60 seconds to release watcher handles and cancel active inventory workers before an external application performs a safe ejection. This operation neither ejects nor writes to the drive. The consumer remains responsible for the actual transactional removal checks. The CLI can configure, inspect and clear independent subscriptions.

@@ -125,6 +125,8 @@ Lorsqu'une commande exige les droits administrateur et que le terminal n'est pas
 
 `pulse help` et `pulse status` n'exigent aucun droit.
 
+Le service accepte aussi l'utilisateur actif de la session Windows sans élévation : l'élévation ne concerne que la CLI.
+
 ## Erreurs
 
 Les erreurs ont deux formes, toutes deux sur la sortie d'erreur :

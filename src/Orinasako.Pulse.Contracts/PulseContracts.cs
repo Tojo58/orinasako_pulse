@@ -14,7 +14,6 @@ public static class PulseProtocol
         (PulseOperation.Status or PulseOperation.Inventory or PulseOperation.Diagnostics or
          PulseOperation.ResolvePath or PulseOperation.Subscribe);
 
-    public static bool AllowsActiveSessionUser(PulseOperation operation) => operation is PulseOperation.Directories;
 }
 
 public enum PulseOperation { Status, Inventory, Diagnostics, ResolvePath, Refresh, Subscribe, Connect, ConnectionsList, Disconnect, Sync, Logs, SystemReport, FileWatchConfigure, FileWatchStatus, FileInventoryPage, FileChanges, FileWatchRefresh, FileWatchPauseVolume, Directories }

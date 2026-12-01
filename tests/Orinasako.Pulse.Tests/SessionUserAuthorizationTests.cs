@@ -15,11 +15,4 @@ public sealed class SessionUserAuthorizationTests
         Assert.False(NamedPipeServer.SameUser(string.Empty, string.Empty));
     }
 
-    [Fact]
-    public void OnlyDirectoryListingMayUseTheActiveSessionUserException()
-    {
-        foreach (var operation in Enum.GetValues<PulseOperation>())
-            Assert.Equal(operation == PulseOperation.Directories, PulseProtocol.AllowsActiveSessionUser(operation));
-        Assert.True(PulseProtocol.RequiresAdministrator(PulseOperation.Directories));
-    }
 }
