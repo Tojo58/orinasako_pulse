@@ -3,7 +3,7 @@
     <Description>Outbound HTTPS protocol, remote privacy filtering and encrypted connection storage.</Description>
   </PropertyGroup>
   <ItemGroup>
-    <InternalsVisibleTo Include="Orinasako.Pulse.Service" />
+    <InternalsVisibleTo Include="PulseService" />
     <InternalsVisibleTo Include="Orinasako.Pulse.Tests" />
     <ProjectReference Include="../Orinasako.Pulse.Contracts/Orinasako.Pulse.Contracts.csproj" />
     <ProjectReference Include="../Orinasako.Pulse.Core/Orinasako.Pulse.Core.csproj" />

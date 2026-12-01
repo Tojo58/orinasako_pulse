@@ -23,7 +23,7 @@ try
     if (command == "detect")
     {
         var path = ServiceInstaller.InstallDirectory;
-        var exe = Path.Combine(path, "Orinasako.Pulse.Service.exe");
+        var exe = Path.Combine(path, "PulseService.exe");
         var version = File.Exists(exe) ? FileVersionInfo.GetVersionInfo(exe).ProductVersion : null;
         var status = ServiceInstaller.QueryStatus();
         Console.WriteLine(JsonSerializer.Serialize(new { installed = File.Exists(exe), version, serviceState = status }));
@@ -51,7 +51,7 @@ try
         }
         RequireAdministrator();
         var payload = source ?? throw new ArgumentException("--source is required to install or update.");
-        var payloadVersion = Version.Parse(FileVersionInfo.GetVersionInfo(Path.Combine(payload, "Orinasako.Pulse.Service.exe")).FileVersion ?? "0.0.0");
+        var payloadVersion = Version.Parse(FileVersionInfo.GetVersionInfo(Path.Combine(payload, "PulseService.exe")).FileVersion ?? "0.0.0");
         if (payloadVersion < minimum || (installed is not null && payloadVersion < installed))
             throw new InvalidDataException("The bundled service does not meet the minimum version or would downgrade the installed service.");
         ServiceInstaller.InstallOrUpdate(payload);

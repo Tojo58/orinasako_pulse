@@ -109,7 +109,7 @@ jobs:
           EXPECTED_THUMBPRINT: ${{ vars.SIGNPATH_CERT_THUMBPRINT }}
         run: |
           if ($env:EXPECTED_THUMBPRINT -notmatch '^[A-Fa-f0-9]{40}$') { throw "Configure the approved signer certificate thumbprint." }
-          foreach ($relative in @('payload/Orinasako.Pulse.Service.exe', 'payload/pulse.exe', 'installer/Orinasako.Pulse.Installer.exe')) {
+          foreach ($relative in @('payload/PulseService.exe', 'payload/pulse.exe', 'installer/Orinasako.Pulse.Installer.exe')) {
             & ./scripts/assert-authenticode.ps1 -Path (Join-Path artifacts/signed-payload $relative) -Thumbprint $env:EXPECTED_THUMBPRINT
           }
           Get-ChildItem artifacts/signed-payload -Recurse -File | Where-Object { $_.Name -like 'Orinasako.Pulse.*.dll' -or $_.Name -eq 'pulse.dll' } | ForEach-Object {

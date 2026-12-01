@@ -35,7 +35,7 @@ internal static class ServiceInstaller
 
     public static Version? InstalledVersion()
     {
-        var executable = Path.Combine(InstallDirectory, "Orinasako.Pulse.Service.exe");
+        var executable = Path.Combine(InstallDirectory, "PulseService.exe");
         if (!File.Exists(executable)) return null;
         return Version.TryParse(FileVersionInfo.GetVersionInfo(executable).FileVersion, out var version) ? version : null;
     }
@@ -88,7 +88,7 @@ internal static class ServiceInstaller
     public static void InstallOrUpdate(string source)
     {
         var sourceDirectory = Path.GetFullPath(source);
-        var sourceService = Path.Combine(sourceDirectory, "Orinasako.Pulse.Service.exe");
+        var sourceService = Path.Combine(sourceDirectory, "PulseService.exe");
         if (!File.Exists(sourceService)) throw new FileNotFoundException("Service executable is missing from the installer payload.", sourceService);
         Directory.CreateDirectory(InstallDirectory);
         Directory.CreateDirectory(DataDirectory);
@@ -161,7 +161,7 @@ internal static class ServiceInstaller
     private static void ConfigureService()
     {
         using var manager = OpenScManager();
-        var binary = '"' + Path.Combine(InstallDirectory, "Orinasako.Pulse.Service.exe") + '"';
+        var binary = '"' + Path.Combine(InstallDirectory, "PulseService.exe") + '"';
         var service = CreateService(manager, Name, "Orinasako Pulse", ServiceAllAccess,
             ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal, binary, null, IntPtr.Zero,
             null, null, null);

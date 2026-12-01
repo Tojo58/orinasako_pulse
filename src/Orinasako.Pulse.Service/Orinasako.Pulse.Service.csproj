@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <AssemblyName>Orinasako.Pulse.Service</AssemblyName>
+    <AssemblyName>PulseService</AssemblyName>
+    <AssemblyTitle>Orinasako Pulse</AssemblyTitle>
+    <Product>Orinasako Pulse</Product>
     <ApplicationIcon>$(MSBuildThisFileDirectory)../../assets/orinasako-pulse.ico</ApplicationIcon>
     <PackageId>Orinasako.Pulse.Service</PackageId>
     <Description>Windows background service for Orinasako Pulse.</Description>

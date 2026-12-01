@@ -12,7 +12,7 @@ internal static class DirectoryListWorker
     /// <returns>null when no interactive user session can run the worker.</returns>
     internal static async Task<IReadOnlyList<string>?> ScanAsync(string root, CancellationToken token)
     {
-        var executable = Path.Combine(AppContext.BaseDirectory, "Orinasako.Pulse.Service.exe");
+        var executable = Path.Combine(AppContext.BaseDirectory, "PulseService.exe");
         var output = Path.GetTempFileName();
         Process? child = null;
         try
