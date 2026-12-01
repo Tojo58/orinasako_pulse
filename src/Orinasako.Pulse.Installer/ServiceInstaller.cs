@@ -87,6 +87,34 @@ internal static class ServiceInstaller
         throw new TimeoutException("Orinasako Pulse did not reach the running state.");
     }
 
+    /// <summary>Writes an installer message to stderr and to ProgramData\OrinasakoPulse\logs\installer.log.</summary>
+    internal static void Report(string message, Exception? error = null)
+    {
+        var line = $"{DateTimeOffset.UtcNow:O} {message}" + (error is null ? string.Empty : " | " + error);
+        Console.Error.WriteLine(line);
+        try
+        {
+            var directory = Path.Combine(DataDirectory, "logs");
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(Path.Combine(directory, "installer.log"), line + Environment.NewLine);
+        }
+        catch (Exception logError) when (logError is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("Journal d'installation indisponible : " + logError.GetType().Name);
+        }
+    }
+
+    /// <summary>Ensures the PATH entry. It is a convenience: a failure is reported but never aborts the service installation.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static void EnsureInstallDirectoryOnPath()
+    {
+        try { AddInstallDirectoryToMachinePath(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.SecurityException)
+        {
+            Report("Le dossier Orinasako Pulse n'a pas été ajouté au PATH machine ; la commande pulse reste accessible par son chemin complet.", error);
+        }
+    }
+
     [SupportedOSPlatform("windows")]
     public static void InstallOrUpdate(string source)
     {
@@ -103,7 +131,7 @@ internal static class ServiceInstaller
         {
             StopIfInstalled();
             CopyFiles(sourceDirectory, InstallDirectory);
-            AddInstallDirectoryToMachinePath();
+            EnsureInstallDirectoryOnPath();
             ConfigureService();
             StartIfInstalled();
             WaitUntilRunning();
@@ -141,7 +169,11 @@ internal static class ServiceInstaller
                 }
             }
         }
-        RemoveInstallDirectoryFromMachinePath();
+        try { RemoveInstallDirectoryFromMachinePath(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.Security.SecurityException)
+        {
+            Report("Le dossier Orinasako Pulse n'a pas pu être retiré du PATH machine.", error);
+        }
         if (Directory.Exists(InstallDirectory)) Directory.Delete(InstallDirectory, recursive: true);
         if (removeData && Directory.Exists(DataDirectory)) Directory.Delete(DataDirectory, recursive: true);
     }

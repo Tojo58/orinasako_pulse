@@ -44,6 +44,7 @@ try
         var installed = ServiceInstaller.InstalledVersion();
         if (installed is not null && installed >= minimum && ServiceInstaller.QueryStatus() != "not-installed")
         {
+            ServiceInstaller.EnsureInstallDirectoryOnPath();
             ServiceInstaller.StartIfInstalled();
             ServiceInstaller.WaitUntilRunning();
             Console.WriteLine($"Orinasako Pulse {installed} is installed and available.");
@@ -72,7 +73,7 @@ try
 }
 catch (Exception error)
 {
-    Console.Error.WriteLine($"Orinasako Pulse installation failed: {error.GetType().Name} (0x{error.HResult:X8}).");
+    ServiceInstaller.Report($"Orinasako Pulse installation failed: {error.GetType().Name} (0x{error.HResult:X8}).", error);
     return 1;
 }
 
