@@ -3,26 +3,26 @@ using System.Text.Json.Serialization;
 
 namespace Orinasako.Pulse.Contracts;
 
-public static class StorageProtocol
+public static class PulseProtocol
 {
-    public const int Major = 1;
+    public const int Major = 2;
     public const int Minor = 0;
-    public const string PipeName = "storage-health-agent.v1";
+    public const string PipeName = "orinasako-pulse.v2";
     public const int MaxFrameBytes = 1_048_576;
 
-    public static bool RequiresAdministrator(StorageOperation operation) => operation is not
-        (StorageOperation.Status or StorageOperation.Inventory or StorageOperation.Diagnostics or
-         StorageOperation.ResolvePath or StorageOperation.Subscribe);
+    public static bool RequiresAdministrator(PulseOperation operation) => operation is not
+        (PulseOperation.Status or PulseOperation.Inventory or PulseOperation.Diagnostics or
+         PulseOperation.ResolvePath or PulseOperation.Subscribe);
 }
 
-public enum StorageOperation { Status, Inventory, Diagnostics, ResolvePath, Refresh, Subscribe, Connect, ConnectionsList, Disconnect, Sync, Logs, SystemReport, FileWatchConfigure, FileWatchStatus, FileInventoryPage, FileChanges, FileWatchRefresh, FileWatchPauseVolume }
+public enum PulseOperation { Status, Inventory, Diagnostics, ResolvePath, Refresh, Subscribe, Connect, ConnectionsList, Disconnect, Sync, Logs, SystemReport, FileWatchConfigure, FileWatchStatus, FileInventoryPage, FileChanges, FileWatchRefresh, FileWatchPauseVolume }
 public enum MetricStatus { Available, Unavailable, Unsupported, Error }
-public enum StorageHealth { Healthy, Degraded, Critical, Unavailable, Unknown }
-public enum StorageTechnology { Hdd, Ssd, Nvme, Scm, Unknown }
-public enum StorageTransport { Ata, Sata, Scsi, Nvme, Usb, Raid, Sas, Virtual, Other, Unknown, FireWire, Sd, Mmc }
-public enum StorageIdentityConfidence { HardwareId, DeviceInstance, SessionOnly }
-public enum StorageVolumeKind { Local, Removable, Network, Optical, Unknown }
-public enum StorageChangeKind { DeviceArrived, DeviceRemoved, HealthChanged, MetricsChanged }
+public enum PulseHealth { Healthy, Degraded, Critical, Unavailable, Unknown }
+public enum PulseTechnology { Hdd, Ssd, Nvme, Scm, Unknown }
+public enum PulseTransport { Ata, Sata, Scsi, Nvme, Usb, Raid, Sas, Virtual, Other, Unknown, FireWire, Sd, Mmc }
+public enum PulseIdentityConfidence { HardwareId, DeviceInstance, SessionOnly }
+public enum PulseVolumeKind { Local, Removable, Network, Optical, Unknown }
+public enum PulseChangeKind { DeviceArrived, DeviceRemoved, HealthChanged, MetricsChanged }
 
 public sealed record Metric<T>(MetricStatus Status, T? Value, string Source, string? Detail = null)
 {
@@ -34,19 +34,19 @@ public sealed record Metric<T>(MetricStatus Status, T? Value, string Source, str
 }
 
 /// <summary>Hardware serials are deliberately absent from every transportable contract.</summary>
-public sealed record StorageDisk(
+public sealed record PulseDisk(
     string Id,
-    StorageIdentityConfidence IdentityConfidence,
+    PulseIdentityConfidence IdentityConfidence,
     int? DeviceNumber,
     string Name,
     Metric<string> Manufacturer,
     Metric<string> Model,
     Metric<string> Firmware,
     Metric<long> CapacityBytes,
-    StorageTechnology Technology,
-    StorageTransport Transport,
+    PulseTechnology Technology,
+    PulseTransport Transport,
     Metric<int> RotationRateRpm,
-    StorageHealth Health,
+    PulseHealth Health,
     string? HealthBasis,
     Metric<int> TemperatureC,
     Metric<int> WarningTemperatureC,
@@ -69,11 +69,11 @@ public sealed record StorageDisk(
     Metric<string> DataReadBytes,
     Metric<string> DataWrittenBytes,
     Metric<bool> SmartSupported,
-    IReadOnlyList<StorageSmartAttribute> SmartAttributes,
-    IReadOnlyList<StorageDiagnostic> Diagnostics,
+    IReadOnlyList<PulseSmartAttribute> SmartAttributes,
+    IReadOnlyList<PulseDiagnostic> Diagnostics,
     DateTimeOffset ObservedAt);
 
-public sealed record StorageSmartAttribute(
+public sealed record PulseSmartAttribute(
     string Protocol,
     string Id,
     string Name,
@@ -84,13 +84,13 @@ public sealed record StorageSmartAttribute(
     string? Interpretation,
     string? Unit);
 
-public sealed record StorageDiagnostic(string Code, string Message, string Source, DateTimeOffset ObservedAt);
+public sealed record PulseDiagnostic(string Code, string Message, string Source, DateTimeOffset ObservedAt);
 
-public sealed record StorageVolume(
+public sealed record PulseVolume(
     string Id,
     string? Label,
     string? FileSystem,
-    StorageVolumeKind Kind,
+    PulseVolumeKind Kind,
     IReadOnlyList<string> MountPoints,
     Metric<long> CapacityBytes,
     Metric<long> FreeBytes,
@@ -99,13 +99,13 @@ public sealed record StorageVolume(
     string? Diagnostic,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LocalMountFingerprint = null);
 
-public sealed record StorageSnapshot(
+public sealed record PulseSnapshot(
     int ContractMajor,
     int ContractMinor,
     DateTimeOffset ObservedAt,
-    IReadOnlyList<StorageDisk> Disks,
-    IReadOnlyList<StorageVolume> Volumes,
-    IReadOnlyList<StorageDiagnostic> Diagnostics);
+    IReadOnlyList<PulseDisk> Disks,
+    IReadOnlyList<PulseVolume> Volumes,
+    IReadOnlyList<PulseDiagnostic> Diagnostics);
 
 public sealed record OrinasakoPulseStatus(
     string ServiceVersion,
@@ -116,14 +116,14 @@ public sealed record OrinasakoPulseStatus(
     DateTimeOffset LastInventoryAt,
     string? LastError);
 
-public sealed record StorageChange(StorageChangeKind Kind, string DeviceId, StorageHealth? PreviousHealth,
-    StorageHealth? CurrentHealth, DateTimeOffset OccurredAt);
+public sealed record PulseChange(PulseChangeKind Kind, string DeviceId, PulseHealth? PreviousHealth,
+    PulseHealth? CurrentHealth, DateTimeOffset OccurredAt);
 
-public sealed record StorageRequest(
+public sealed record PulseRequest(
     int ContractMajor,
     int ContractMinor,
     string RequestId,
-    StorageOperation Operation,
+    PulseOperation Operation,
     string? DeviceId = null,
     string? Path = null,
     bool Force = false,
@@ -136,7 +136,7 @@ public sealed record StorageRequest(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AllowStorage = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FileWatchRequest? FileWatch = null);
 
-public sealed record StorageResponse(
+public sealed record PulseResponse(
     int ContractMajor,
     int ContractMinor,
     string RequestId,
@@ -152,7 +152,7 @@ public sealed record ResolvedStoragePath(
     IReadOnlyList<string> VolumeIds,
     string? Diagnostic);
 
-public sealed record StorageControlResult(bool Completed, string? Message = null);
+public sealed record PulseControlResult(bool Completed, string? Message = null);
 
 public enum RemoteConnectionState { Connected, ReauthorizationRequired, RevocationPending }
 public enum RemoteCommandKind { RefreshInventory, ReadDiskDiagnostics }
@@ -194,10 +194,10 @@ public sealed record RemoteTokenRefreshResponse(
     DateTimeOffset AccessTokenExpiresAt,
     DateTimeOffset RefreshTokenExpiresAt);
 
-public sealed record RemoteSnapshotEnvelope(string DeliveryId, string AgentId, StorageSnapshot Snapshot,
+public sealed record RemoteSnapshotEnvelope(string DeliveryId, string AgentId, PulseSnapshot Snapshot,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SystemTelemetry? System = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? StorageIncluded = null);
-public sealed record RemoteChangeEnvelope(string EventId, string AgentId, StorageChange Change);
+public sealed record RemoteChangeEnvelope(string EventId, string AgentId, PulseChange Change);
 public sealed record RemoteChangeBatch(string AgentId, IReadOnlyList<RemoteChangeEnvelope> Events);
 public sealed record RemoteCommand(
     string CommandId,
@@ -209,12 +209,12 @@ public sealed record RemoteCommandResult(
     string CommandId,
     bool Succeeded,
     string? ErrorCode,
-    StorageSnapshot? Snapshot,
-    StorageDisk? Disk,
+    PulseSnapshot? Snapshot,
+    PulseDisk? Disk,
     DateTimeOffset CompletedAt);
 public sealed record RemoteSyncResult(int SnapshotsSent, int EventsSent, int CommandsProcessed, DateTimeOffset CompletedAt);
 
-public static class StorageContractJson
+public static class PulseContractJson
 {
     public static readonly JsonSerializerOptions Options = Create();
 
@@ -230,14 +230,14 @@ public static class StorageContractJson
         return options;
     }
 
-    public static StorageResponse Success<T>(string requestId, T payload) => new(
-        StorageProtocol.Major, StorageProtocol.Minor, requestId, true, null, null,
+    public static PulseResponse Success<T>(string requestId, T payload) => new(
+        PulseProtocol.Major, PulseProtocol.Minor, requestId, true, null, null,
         JsonSerializer.SerializeToElement(payload, Options));
 
-    public static StorageResponse Failure(string requestId, string code, string message) => new(
-        StorageProtocol.Major, StorageProtocol.Minor, requestId, false, code, message, null);
+    public static PulseResponse Failure(string requestId, string code, string message) => new(
+        PulseProtocol.Major, PulseProtocol.Minor, requestId, false, code, message, null);
 
-    public static T? ReadPayload<T>(StorageResponse response) => response.Payload is { } payload
+    public static T? ReadPayload<T>(PulseResponse response) => response.Payload is { } payload
         ? payload.Deserialize<T>(Options)
         : default;
 }

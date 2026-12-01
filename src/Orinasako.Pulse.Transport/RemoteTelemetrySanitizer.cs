@@ -5,7 +5,7 @@ namespace Orinasako.Pulse.Transport;
 
 internal static class RemoteTelemetrySanitizer
 {
-    public static StorageSnapshot Snapshot(StorageSnapshot snapshot, string serverUrl, MachineIdentityStore identity)
+    public static PulseSnapshot Snapshot(PulseSnapshot snapshot, string serverUrl, MachineIdentityStore identity)
     {
         var diskIds = snapshot.Disks.ToDictionary(static disk => disk.Id,
             disk => identity.CreateRemoteDeviceId(serverUrl, "disk", disk.Id), StringComparer.Ordinal);
@@ -31,13 +31,13 @@ internal static class RemoteTelemetrySanitizer
     }
 
     // Extra local bus distinctions are not part of the existing remote v1 schema.
-    private static StorageTransport RemoteTransport(StorageTransport transport) =>
-        transport is StorageTransport.FireWire or StorageTransport.Sd or StorageTransport.Mmc
-            ? StorageTransport.Other : transport;
+    private static PulseTransport RemoteTransport(PulseTransport transport) =>
+        transport is PulseTransport.FireWire or PulseTransport.Sd or PulseTransport.Mmc
+            ? PulseTransport.Other : transport;
 
-    public static StorageChange Change(StorageChange change, string serverUrl, MachineIdentityStore identity) =>
+    public static PulseChange Change(PulseChange change, string serverUrl, MachineIdentityStore identity) =>
         change with { DeviceId = identity.CreateRemoteDeviceId(serverUrl, "disk", change.DeviceId) };
 
-    public static StorageDisk Disk(StorageDisk disk, string serverUrl, MachineIdentityStore identity) =>
+    public static PulseDisk Disk(PulseDisk disk, string serverUrl, MachineIdentityStore identity) =>
         disk with { Id = identity.CreateRemoteDeviceId(serverUrl, "disk", disk.Id), DeviceNumber = null, Transport = RemoteTransport(disk.Transport) };
 }

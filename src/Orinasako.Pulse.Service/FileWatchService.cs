@@ -41,7 +41,7 @@ internal sealed class FileWatchService : BackgroundService
     public FileWatchService(ILogger<FileWatchService> logger)
     {
         this.logger = logger;
-        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "StorageAgent");
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OrinasakoPulse");
         Directory.CreateDirectory(directory);
         store = new(Path.Combine(directory, "filesystem.sqlite"));
     }

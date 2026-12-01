@@ -18,7 +18,7 @@ public sealed class SmartParserTests
 
         var parsed = SmartParsers.ParseNvmeHealthLog(health, identify);
 
-        Assert.Equal(StorageHealth.Healthy, parsed.Health);
+        Assert.Equal(PulseHealth.Healthy, parsed.Health);
         Assert.Equal(27, parsed.TemperatureC);
         Assert.Equal(57, parsed.WarningTemperatureC);
         Assert.Equal(77, parsed.CriticalTemperatureC);
@@ -30,12 +30,12 @@ public sealed class SmartParserTests
     }
 
     [Theory]
-    [InlineData(0x01, StorageHealth.Critical)]
-    [InlineData(0x04, StorageHealth.Critical)]
-    [InlineData(0x08, StorageHealth.Critical)]
-    [InlineData(0x02, StorageHealth.Degraded)]
-    [InlineData(0x10, StorageHealth.Degraded)]
-    public void NvmeCriticalWarningBitsAreNotCollapsedToHealthy(byte mask, StorageHealth expected)
+    [InlineData(0x01, PulseHealth.Critical)]
+    [InlineData(0x04, PulseHealth.Critical)]
+    [InlineData(0x08, PulseHealth.Critical)]
+    [InlineData(0x02, PulseHealth.Degraded)]
+    [InlineData(0x10, PulseHealth.Degraded)]
+    public void NvmeCriticalWarningBitsAreNotCollapsedToHealthy(byte mask, PulseHealth expected)
     {
         var log = new byte[512];
         log[0] = mask;
@@ -48,7 +48,7 @@ public sealed class SmartParserTests
         var log = new byte[512];
         log[5] = 100;
         var parsed = SmartParsers.ParseNvmeHealthLog(log);
-        Assert.Equal(StorageHealth.Degraded, parsed.Health);
+        Assert.Equal(PulseHealth.Degraded, parsed.Health);
         Assert.Equal(0, parsed.LifeRemainingPercent);
     }
 
@@ -80,16 +80,16 @@ public sealed class SmartParserTests
         Assert.Equal("341200000000", first.RawValueHex.Value);
         Assert.Equal(80, first.NormalizedValue.Value);
         Assert.Equal(10, first.ThresholdValue.Value);
-        Assert.Equal(StorageHealth.Unknown, SmartParsers.AssessAtaHealth(true, true, null, attributes));
-        Assert.Equal(StorageHealth.Healthy, SmartParsers.AssessAtaHealth(true, true, false, attributes));
-        Assert.Equal(StorageHealth.Critical, SmartParsers.AssessAtaHealth(true, true, true, attributes));
+        Assert.Equal(PulseHealth.Unknown, SmartParsers.AssessAtaHealth(true, true, null, attributes));
+        Assert.Equal(PulseHealth.Healthy, SmartParsers.AssessAtaHealth(true, true, false, attributes));
+        Assert.Equal(PulseHealth.Critical, SmartParsers.AssessAtaHealth(true, true, true, attributes));
     }
 
     [Fact]
     public void AtaMissingOrDisabledSmartIsUnknownRatherThanHealthy()
     {
-        Assert.Equal(StorageHealth.Unknown, SmartParsers.AssessAtaHealth(false, false, false, []));
-        Assert.Equal(StorageHealth.Unknown, SmartParsers.AssessAtaHealth(true, false, false, []));
+        Assert.Equal(PulseHealth.Unknown, SmartParsers.AssessAtaHealth(false, false, false, []));
+        Assert.Equal(PulseHealth.Unknown, SmartParsers.AssessAtaHealth(true, false, false, []));
     }
 
     [Fact]

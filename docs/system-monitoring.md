@@ -18,7 +18,7 @@ another instance of its own worker. The storage schedule is unchanged.
 
 ## Remote delivery
 
-Pair using `pulse connect --server https://inventory.example/api/storage-agent/v1 --collectors cpu,memory`.
+Pair using `pulse connect --server https://inventory.example/api/orinasako-pulse/v2 --collectors cpu,memory`.
 The administrator enters the one-use code securely. Categories are stored in
 the existing encrypted connection vault. Existing connections and ordinary
 pairing remain storage-only. Explicit `--collectors` replaces the default scope: add `storage` to include disk diagnostics. Without it, no physical disk or volume data, storage events or remote storage commands are allowed. The snapshot envelope contains empty storage arrays and `storageIncluded:false`. To change scope, disconnect/re-enroll.

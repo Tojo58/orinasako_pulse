@@ -13,7 +13,7 @@ public sealed class MachineIdentityStore(string? keyFile = null, IMachineKeyProt
 {
     private readonly string _keyFile = keyFile ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "StorageAgent", "identity.key");
+        "OrinasakoPulse", "identity.key");
     private readonly object _gate = new();
     private byte[]? _key;
 

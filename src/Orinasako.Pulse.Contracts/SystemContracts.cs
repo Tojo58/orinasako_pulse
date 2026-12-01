@@ -19,4 +19,4 @@ public sealed record SystemTelemetry(int SchemaVersion, DateTimeOffset ObservedA
         return new(1, sections.Length == 0 ? DateTimeOffset.MinValue : sections.Max(s => s.ObservedAt), sections);
     }
 }
-public sealed record SystemReport(StorageSnapshot? Storage, SystemTelemetry System);
+public sealed record SystemReport(PulseSnapshot? Storage, SystemTelemetry System);

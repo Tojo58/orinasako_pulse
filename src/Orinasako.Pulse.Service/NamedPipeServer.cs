@@ -15,13 +15,13 @@ using Orinasako.Pulse.Core;
 namespace Orinasako.Pulse.Service;
 
 internal sealed class NamedPipeServer(
-    StorageRuntimeState state,
+    PulseRuntimeState state,
     FileWatchService files,
     SystemRuntimeState systemState,
-    StorageChangeHub changes,
+    PulseChangeHub changes,
     IStorageCollector collector,
     RemoteConnectionManager remoteConnections,
-    StorageFileLoggerProvider fileLogger,
+    PulseFileLoggerProvider fileLogger,
     ILogger<NamedPipeServer> logger) : BackgroundService
 {
     private const int MaxClients = 16;
@@ -108,7 +108,7 @@ internal sealed class NamedPipeServer(
                 SecurityDescriptor = descriptor,
                 InheritHandle = false
             };
-            var handle = CreateNamedPipe($"\\\\.\\pipe\\{StorageProtocol.PipeName}",
+            var handle = CreateNamedPipe($"\\\\.\\pipe\\{PulseProtocol.PipeName}",
                 pipeAccessDuplex | fileFlagOverlapped, pipeTypeByte | pipeReadModeByte | pipeWait | rejectRemoteClients,
                 MaxClients, BufferSize, BufferSize, 0, ref security);
             if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -121,87 +121,87 @@ internal sealed class NamedPipeServer(
     private async Task HandleAsync(NamedPipeServerStream pipe, CancellationToken token)
     {
         var requestBytes = await ReadFrameAsync(pipe, token);
-        StorageRequest? request;
-        try { request = JsonSerializer.Deserialize<StorageRequest>(requestBytes, StorageContractJson.Options); }
+        PulseRequest? request;
+        try { request = JsonSerializer.Deserialize<PulseRequest>(requestBytes, PulseContractJson.Options); }
         catch (JsonException)
         {
-            await WriteFrameAsync(pipe, StorageContractJson.Failure("invalid", "request.invalid_json", "Request JSON is invalid."), token);
+            await WriteFrameAsync(pipe, PulseContractJson.Failure("invalid", "request.invalid_json", "Request JSON is invalid."), token);
             return;
         }
         if (request is null || string.IsNullOrWhiteSpace(request.RequestId) || request.RequestId.Length > 80)
         {
-            await WriteFrameAsync(pipe, StorageContractJson.Failure("invalid", "request.invalid", "Request envelope is invalid."), token);
+            await WriteFrameAsync(pipe, PulseContractJson.Failure("invalid", "request.invalid", "Request envelope is invalid."), token);
             return;
         }
-        if (request.ContractMajor != StorageProtocol.Major)
+        if (request.ContractMajor != PulseProtocol.Major)
         {
-            await WriteFrameAsync(pipe, StorageContractJson.Failure(request.RequestId, "protocol.incompatible_major",
-                $"Client protocol major {request.ContractMajor} is not supported; service protocol is {StorageProtocol.Major}."), token);
+            await WriteFrameAsync(pipe, PulseContractJson.Failure(request.RequestId, "protocol.incompatible_major",
+                $"Client protocol major {request.ContractMajor} is not supported; service protocol is {PulseProtocol.Major}."), token);
             return;
         }
 
-        if (StorageProtocol.RequiresAdministrator(request.Operation) && !CanRunAdministratorOperation(pipe))
+        if (PulseProtocol.RequiresAdministrator(request.Operation) && !CanRunAdministratorOperation(pipe))
         {
-            await WriteFrameAsync(pipe, StorageContractJson.Failure(request.RequestId, "access.administrator_required",
+            await WriteFrameAsync(pipe, PulseContractJson.Failure(request.RequestId, "access.administrator_required",
                 "Run this Orinasako Pulse command from an elevated Administrator session."), token);
             return;
         }
 
-        StorageResponse response;
+        PulseResponse response;
         try
         {
-            if (request.Operation == StorageOperation.Inventory && state.Snapshot is null)
+            if (request.Operation == PulseOperation.Inventory && state.Snapshot is null)
             {
-                await WriteFrameAsync(pipe, StorageContractJson.Failure(request.RequestId, "inventory.not_ready",
+                await WriteFrameAsync(pipe, PulseContractJson.Failure(request.RequestId, "inventory.not_ready",
                     "The first storage inventory has not completed yet."), token);
                 return;
             }
             response = request.Operation switch
             {
-                StorageOperation.FileWatchConfigure => StorageContractJson.Success(request.RequestId, files.Configure(request.FileWatch)),
-                StorageOperation.FileWatchStatus => StorageContractJson.Success(request.RequestId, files.Status(request.FileWatch)),
-                StorageOperation.FileInventoryPage => StorageContractJson.Success(request.RequestId, files.Page(request.FileWatch)),
-                StorageOperation.FileChanges => StorageContractJson.Success(request.RequestId, files.Changes(request.FileWatch)),
-                StorageOperation.FileWatchPauseVolume => StorageContractJson.Success(request.RequestId,
+                PulseOperation.FileWatchConfigure => PulseContractJson.Success(request.RequestId, files.Configure(request.FileWatch)),
+                PulseOperation.FileWatchStatus => PulseContractJson.Success(request.RequestId, files.Status(request.FileWatch)),
+                PulseOperation.FileInventoryPage => PulseContractJson.Success(request.RequestId, files.Page(request.FileWatch)),
+                PulseOperation.FileChanges => PulseContractJson.Success(request.RequestId, files.Changes(request.FileWatch)),
+                PulseOperation.FileWatchPauseVolume => PulseContractJson.Success(request.RequestId,
                     await files.PauseVolumeAsync(request.FileWatch, token)),
-                StorageOperation.FileWatchRefresh => StorageContractJson.Success(request.RequestId, files.Refresh(request.FileWatch)),
-                StorageOperation.Status => StorageContractJson.Success(request.RequestId, state.Status(ServiceVersion)),
-                StorageOperation.Inventory => StorageContractJson.Success(request.RequestId, state.Snapshot),
-                StorageOperation.SystemReport => StorageContractJson.Success(request.RequestId, new SystemReport(state.Snapshot, systemState.Snapshot())),
-                StorageOperation.Diagnostics => Diagnostics(request),
-                StorageOperation.ResolvePath => ResolvePath(request),
-                StorageOperation.Refresh => StorageContractJson.Success(request.RequestId,
+                PulseOperation.FileWatchRefresh => PulseContractJson.Success(request.RequestId, files.Refresh(request.FileWatch)),
+                PulseOperation.Status => PulseContractJson.Success(request.RequestId, state.Status(ServiceVersion)),
+                PulseOperation.Inventory => PulseContractJson.Success(request.RequestId, state.Snapshot),
+                PulseOperation.SystemReport => PulseContractJson.Success(request.RequestId, new SystemReport(state.Snapshot, systemState.Snapshot())),
+                PulseOperation.Diagnostics => Diagnostics(request),
+                PulseOperation.ResolvePath => ResolvePath(request),
+                PulseOperation.Refresh => PulseContractJson.Success(request.RequestId,
                     await state.RefreshAsync(collector, request.Force, token)),
-                StorageOperation.Subscribe => await SubscribeAsync(request, token),
-                StorageOperation.Connect => StorageContractJson.Success(request.RequestId,
+                PulseOperation.Subscribe => await SubscribeAsync(request, token),
+                PulseOperation.Connect => PulseContractJson.Success(request.RequestId,
                     await ConnectAsync(request, token)),
-                StorageOperation.ConnectionsList => StorageContractJson.Success(request.RequestId, remoteConnections.List()),
-                StorageOperation.Disconnect => await DisconnectAsync(request, token),
-                StorageOperation.Sync => StorageContractJson.Success(request.RequestId,
+                PulseOperation.ConnectionsList => PulseContractJson.Success(request.RequestId, remoteConnections.List()),
+                PulseOperation.Disconnect => await DisconnectAsync(request, token),
+                PulseOperation.Sync => PulseContractJson.Success(request.RequestId,
                     await remoteConnections.SynchronizeAsync(token)),
-                StorageOperation.Logs => StorageContractJson.Success(request.RequestId,
+                PulseOperation.Logs => PulseContractJson.Success(request.RequestId,
                     fileLogger.ReadLast(request.LogLines ?? 50)),
-                _ => StorageContractJson.Failure(request.RequestId, "request.unsupported_operation", "Operation is not supported.")
+                _ => PulseContractJson.Failure(request.RequestId, "request.unsupported_operation", "Operation is not supported.")
             };
         }
         catch (RemoteProtocolException error)
         {
-            response = StorageContractJson.Failure(request.RequestId, error.Code, error.Message);
+            response = PulseContractJson.Failure(request.RequestId, error.Code, error.Message);
         }
         catch (InvalidDataException error)
         {
-            response = StorageContractJson.Failure(request.RequestId, "request.invalid_argument", error.Message);
+            response = PulseContractJson.Failure(request.RequestId, "request.invalid_argument", error.Message);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception error)
         {
             logger.LogWarning("Storage IPC operation {Operation} failed ({Type}, 0x{HResult:X8}).", request.Operation, error.GetType().Name, error.HResult);
-            response = StorageContractJson.Failure(request.RequestId, "service.operation_failed", "The requested storage operation could not be completed.");
+            response = PulseContractJson.Failure(request.RequestId, "service.operation_failed", "The requested storage operation could not be completed.");
         }
         await WriteFrameAsync(pipe, response, token);
     }
 
-    private async Task<RemoteConnectionInfo> ConnectAsync(StorageRequest request, CancellationToken token)
+    private async Task<RemoteConnectionInfo> ConnectAsync(PulseRequest request, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(request.ServerUrl) || request.ServerUrl.Length > 2048 ||
             string.IsNullOrWhiteSpace(request.EnrollmentCode) || request.EnrollmentCode.Length > 256)
@@ -213,12 +213,12 @@ internal sealed class NamedPipeServer(
         return await remoteConnections.ConnectAsync(request.ServerUrl, request.EnrollmentCode, token, request.SystemCategories, request.AllowStorage);
     }
 
-    private async Task<StorageResponse> DisconnectAsync(StorageRequest request, CancellationToken token)
+    private async Task<PulseResponse> DisconnectAsync(PulseRequest request, CancellationToken token)
     {
         if (string.IsNullOrWhiteSpace(request.ConnectionId) || request.ConnectionId.Length > 100)
             throw new InvalidDataException("A server connection id is required.");
         await remoteConnections.DisconnectAsync(request.ConnectionId, token);
-        return StorageContractJson.Success(request.RequestId, new StorageControlResult(true,
+        return PulseContractJson.Success(request.RequestId, new PulseControlResult(true,
             "The local connection was disabled. Remote revocation is retried automatically if the server is offline."));
     }
 
@@ -247,38 +247,38 @@ internal sealed class NamedPipeServer(
         }
     }
 
-    private StorageResponse Diagnostics(StorageRequest request)
+    private PulseResponse Diagnostics(PulseRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.DeviceId)) throw new InvalidDataException("A device id is required.");
         var disk = state.Snapshot?.Disks.FirstOrDefault(item => item.Id == request.DeviceId);
         return disk is null
-            ? StorageContractJson.Failure(request.RequestId, "device.not_found", "The requested device is not in the latest inventory.")
-            : StorageContractJson.Success(request.RequestId, disk);
+            ? PulseContractJson.Failure(request.RequestId, "device.not_found", "The requested device is not in the latest inventory.")
+            : PulseContractJson.Success(request.RequestId, disk);
     }
 
-    private StorageResponse ResolvePath(StorageRequest request)
+    private PulseResponse ResolvePath(PulseRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Path) || request.Path.Length > 32768) throw new InvalidDataException("A local path is required.");
         if (request.Path.StartsWith("\\\\", StringComparison.Ordinal) || request.Path.StartsWith("//", StringComparison.Ordinal))
-            return StorageContractJson.Success(request.RequestId, new ResolvedStoragePath(request.Path, true, [], [],
+            return PulseContractJson.Success(request.RequestId, new ResolvedStoragePath(request.Path, true, [], [],
                 "Network paths have no local physical-disk SMART mapping; NAS hardware is not queried by this agent."));
         string fullPath;
         try { fullPath = Path.GetFullPath(request.Path); }
         catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException)
         { throw new InvalidDataException("The path format is invalid."); }
-        var match = state.Snapshot?.Volumes.Where(volume => volume.Kind != StorageVolumeKind.Network &&
+        var match = state.Snapshot?.Volumes.Where(volume => volume.Kind != PulseVolumeKind.Network &&
                 volume.MountPoints.Any(mount => IsPathWithin(fullPath, mount)))
             .OrderByDescending(volume => volume.MountPoints.Max(static mount => mount.Length)).FirstOrDefault();
-        return StorageContractJson.Success(request.RequestId, new ResolvedStoragePath(request.Path, false,
+        return PulseContractJson.Success(request.RequestId, new ResolvedStoragePath(request.Path, false,
             match?.PhysicalDiskIds ?? [], match is null ? [] : [match.Id],
             match is null ? "No local volume mapping is available for this path." : null));
     }
 
-    private async Task<StorageResponse> SubscribeAsync(StorageRequest request, CancellationToken token)
+    private async Task<PulseResponse> SubscribeAsync(PulseRequest request, CancellationToken token)
     {
         var seconds = Math.Clamp(request.WaitSeconds ?? 30, 1, 60);
         var change = await changes.WaitAsync(TimeSpan.FromSeconds(seconds), token);
-        return StorageContractJson.Success(request.RequestId, change);
+        return PulseContractJson.Success(request.RequestId, change);
     }
 
     private static bool IsPathWithin(string path, string mount)
@@ -296,16 +296,16 @@ internal sealed class NamedPipeServer(
         var lengthBuffer = new byte[4];
         await stream.ReadExactlyAsync(lengthBuffer, token);
         var length = BitConverter.ToInt32(lengthBuffer);
-        if (length is <= 0 or > StorageProtocol.MaxFrameBytes) throw new InvalidDataException("IPC frame size is outside the allowed range.");
+        if (length is <= 0 or > PulseProtocol.MaxFrameBytes) throw new InvalidDataException("IPC frame size is outside the allowed range.");
         var payload = new byte[length];
         await stream.ReadExactlyAsync(payload, token);
         return payload;
     }
 
-    private static async Task WriteFrameAsync(Stream stream, StorageResponse response, CancellationToken token)
+    private static async Task WriteFrameAsync(Stream stream, PulseResponse response, CancellationToken token)
     {
-        var payload = JsonSerializer.SerializeToUtf8Bytes(response, StorageContractJson.Options);
-        if (payload.Length > StorageProtocol.MaxFrameBytes) throw new InvalidDataException("IPC response exceeds the allowed frame size.");
+        var payload = JsonSerializer.SerializeToUtf8Bytes(response, PulseContractJson.Options);
+        if (payload.Length > PulseProtocol.MaxFrameBytes) throw new InvalidDataException("IPC response exceeds the allowed frame size.");
         var length = BitConverter.GetBytes(payload.Length);
         await stream.WriteAsync(length, token);
         await stream.WriteAsync(payload, token);

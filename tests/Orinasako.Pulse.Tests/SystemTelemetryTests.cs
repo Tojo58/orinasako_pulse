@@ -42,19 +42,19 @@ public sealed class SystemTelemetryTests
     [Fact]
     public void LegacyEnvelopeDoesNotAddSystemProperty()
     {
-        var snapshot = new StorageSnapshot(1, 0, DateTimeOffset.UtcNow, [], [], []);
+        var snapshot = new PulseSnapshot(1, 0, DateTimeOffset.UtcNow, [], [], []);
         var legacy = new RemoteSnapshotEnvelope("delivery", "agent", snapshot);
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(legacy, StorageContractJson.Options));
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(legacy, PulseContractJson.Options));
         Assert.False(document.RootElement.TryGetProperty("system", out _));
     }
 
     [Fact]
     public void SystemOnlyEnvelopeExplicitlyOmitsStorage()
     {
-        var snapshot = new StorageSnapshot(1, 0, DateTimeOffset.UtcNow, [], [], []);
+        var snapshot = new PulseSnapshot(1, 0, DateTimeOffset.UtcNow, [], [], []);
         var telemetry = new SystemTelemetry(1, DateTimeOffset.UtcNow, [new(SystemCategory.Cpu, DateTimeOffset.UtcNow, [])]);
         var envelope = new RemoteSnapshotEnvelope("delivery", "agent", snapshot, telemetry, false);
-        using var document = JsonDocument.Parse(JsonSerializer.Serialize(envelope, StorageContractJson.Options));
+        using var document = JsonDocument.Parse(JsonSerializer.Serialize(envelope, PulseContractJson.Options));
         Assert.False(document.RootElement.GetProperty("storageIncluded").GetBoolean());
         Assert.Empty(document.RootElement.GetProperty("snapshot").GetProperty("disks").EnumerateArray());
         Assert.Equal("cpu", document.RootElement.GetProperty("system").GetProperty("sections")[0].GetProperty("category").GetString());
@@ -64,7 +64,7 @@ public sealed class SystemTelemetryTests
     public void MissingSystemMetricIsNullNotZero()
     {
         var metric = new SystemMetric("temperature", "C", Metric<JsonElement>.Unavailable("sensor"));
-        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(metric, StorageContractJson.Options));
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(metric, PulseContractJson.Options));
         Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("reading").GetProperty("value").ValueKind);
     }
 }

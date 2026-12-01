@@ -24,7 +24,7 @@ internal static class FileInventoryWorker
             if (child.ExitCode != 0 || new FileInfo(output).Length > 128L * 1024 * 1024)
                 throw new IOException("Inventory worker failed or exceeded its output budget.");
             await using var input = File.OpenRead(output);
-            var result = await JsonSerializer.DeserializeAsync<FileInventory>(input, StorageContractJson.Options, budget.Token)
+            var result = await JsonSerializer.DeserializeAsync<FileInventory>(input, PulseContractJson.Options, budget.Token)
                 ?? throw new InvalidDataException("Inventory worker returned no data.");
             if (!result.Root.Equals(root, StringComparison.OrdinalIgnoreCase) || result.Entries.Count > FileSystemInventory.MaxEntries ||
                 result.Entries.Any(entry => !IsWithin(root, entry.Path)))

@@ -13,7 +13,7 @@ if (args.Length == 3 && args[0] == "--filesystem-inventory")
     {
         var result = FileSystemInventory.Scan(args[1]);
         await using var output = new FileStream(args[2], FileMode.Truncate, FileAccess.Write, FileShare.None);
-        await JsonSerializer.SerializeAsync(output, result, StorageContractJson.Options);
+        await JsonSerializer.SerializeAsync(output, result, PulseContractJson.Options);
     }
     catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
     { Environment.ExitCode = 1; }
@@ -21,15 +21,15 @@ if (args.Length == 3 && args[0] == "--filesystem-inventory")
 }
 
 var builder = Host.CreateApplicationBuilder(args);
-var fileLogger = new StorageFileLoggerProvider();
+var fileLogger = new PulseFileLoggerProvider();
 builder.Logging.AddProvider(fileLogger);
 builder.Services.AddWindowsService(options => options.ServiceName = "OrinasakoPulse");
 builder.Services.AddSingleton(fileLogger);
 builder.Services.AddSingleton<MachineIdentityStore>();
 builder.Services.AddSingleton<IStorageCollector, WindowsDiskCollector>();
-builder.Services.AddSingleton<StorageSnapshotStore>();
-builder.Services.AddSingleton<StorageChangeHub>();
-builder.Services.AddSingleton<StorageRuntimeState>();
+builder.Services.AddSingleton<PulseSnapshotStore>();
+builder.Services.AddSingleton<PulseChangeHub>();
+builder.Services.AddSingleton<PulseRuntimeState>();
 builder.Services.AddSingleton<SystemRuntimeState>();
 builder.Services.AddHostedService<SystemMonitorService>();
 builder.Services.AddSingleton<ISecretProtector, WindowsDpapiSecretProtector>();
@@ -44,7 +44,7 @@ builder.Services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
 }) { Timeout = Timeout.InfiniteTimeSpan });
 builder.Services.AddSingleton<RemoteProtocolClient>();
 builder.Services.AddSingleton<RemoteConnectionManager>();
-builder.Services.AddHostedService<StorageMonitorService>();
+builder.Services.AddHostedService<PulseMonitorService>();
 builder.Services.AddHostedService<RemoteSyncService>();
 builder.Services.AddSingleton<FileWatchService>();
 builder.Services.AddHostedService(provider => provider.GetRequiredService<FileWatchService>());

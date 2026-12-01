@@ -24,7 +24,7 @@ if (!OperatingSystem.IsWindows())
 try
 {
     var requiredOperation = PulseCommandElevation.RequiredOperation(args);
-    if (requiredOperation is { } operation && StorageProtocol.RequiresAdministrator(operation) && !IsAdministrator())
+    if (requiredOperation is { } operation && PulseProtocol.RequiresAdministrator(operation) && !IsAdministrator())
         return RelaunchElevated(args);
 
     var client = new OrinasakoPulseClient();
@@ -92,14 +92,14 @@ try
             Console.WriteLine("Filesystem subscriptions removed.");
             break;
         case "watch" when args.Length == 3 && args[1] == "list":
-            Console.WriteLine(JsonSerializer.Serialize(await client.GetFileWatchStatusAsync(args[2]), StorageContractJson.Options));
+            Console.WriteLine(JsonSerializer.Serialize(await client.GetFileWatchStatusAsync(args[2]), PulseContractJson.Options));
             break;
         case "watch" when args.Length >= 4 && args[1] == "configure":
             await client.ConfigureFileWatchesAsync(args[2], args[3..]);
             Console.WriteLine("Filesystem subscriptions configured.");
             break;
         case "system" when args.Length == 1 || (args.Length == 2 && args[1] == "--json"):
-            Console.WriteLine(JsonSerializer.Serialize(await client.GetSystemReportAsync(), StorageContractJson.Options));
+            Console.WriteLine(JsonSerializer.Serialize(await client.GetSystemReportAsync(), PulseContractJson.Options));
             break;
         case "logs":
         {

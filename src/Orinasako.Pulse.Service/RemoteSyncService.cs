@@ -7,7 +7,7 @@ namespace Orinasako.Pulse.Service;
 
 internal sealed class RemoteSyncService(
     RemoteConnectionManager connections,
-    StorageChangeHub changes,
+    PulseChangeHub changes,
     ILogger<RemoteSyncService> logger,
     IConfiguration configuration) : BackgroundService
 {

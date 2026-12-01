@@ -9,7 +9,7 @@ namespace Orinasako.Pulse.Core;
 
 public interface IStorageCollector
 {
-    Task<StorageSnapshot> CollectAsync(CancellationToken cancellationToken);
+    Task<PulseSnapshot> CollectAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>Read-only inventory and protocol queries using Windows storage APIs.</summary>
@@ -19,11 +19,11 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
     private static readonly SemaphoreSlim NativeWorkers = new(2, 2);
     private static readonly SemaphoreSlim VolumeWorker = new(1, 1);
 
-    public async Task<StorageSnapshot> CollectAsync(CancellationToken cancellationToken)
+    public async Task<PulseSnapshot> CollectAsync(CancellationToken cancellationToken)
     {
         if (!OperatingSystem.IsWindows())
-            return new StorageSnapshot(StorageProtocol.Major, StorageProtocol.Minor, DateTimeOffset.UtcNow,
-                [], [], [new StorageDiagnostic("platform.unsupported", "Storage hardware collection is available only on Windows.", "platform", DateTimeOffset.UtcNow)]);
+            return new PulseSnapshot(PulseProtocol.Major, PulseProtocol.Minor, DateTimeOffset.UtcNow,
+                [], [], [new PulseDiagnostic("platform.unsupported", "Storage hardware collection is available only on Windows.", "platform", DateTimeOffset.UtcNow)]);
 
         IReadOnlyList<VolumeRead> volumes = [];
         var volumeError = false;
@@ -43,7 +43,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
             .Select(number => ReadDiskWithTimeoutAsync(number, reliability.GetValueOrDefault(number), cancellationToken))
             .ToArray();
         var diskResults = await Task.WhenAll(tasks);
-        var disks = diskResults.Where(static disk => disk is not null).Cast<StorageDisk>().ToArray();
+        var disks = diskResults.Where(static disk => disk is not null).Cast<PulseDisk>().ToArray();
         var diskIdsByNumber = disks
             .Where(static disk => disk.DeviceNumber.HasValue)
             .ToDictionary(static disk => disk.DeviceNumber!.Value, static disk => disk.Id);
@@ -52,13 +52,13 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
             PhysicalDiskIds = volume.DeviceNumbers.Where(diskIdsByNumber.ContainsKey)
                 .Select(number => diskIdsByNumber[number]).Distinct(StringComparer.Ordinal).ToArray()
         }).ToArray();
-        return new StorageSnapshot(StorageProtocol.Major, StorageProtocol.Minor, DateTimeOffset.UtcNow,
+        return new PulseSnapshot(PulseProtocol.Major, PulseProtocol.Minor, DateTimeOffset.UtcNow,
             disks, resolvedVolumes, volumeError
-                ? [new StorageDiagnostic("volume.inventory_timeout", "Volume enumeration did not complete within its time budget; physical disk collection continues.", "Windows volume APIs", DateTimeOffset.UtcNow)]
+                ? [new PulseDiagnostic("volume.inventory_timeout", "Volume enumeration did not complete within its time budget; physical disk collection continues.", "Windows volume APIs", DateTimeOffset.UtcNow)]
                 : []);
     }
 
-    private async Task<StorageDisk?> ReadDiskWithTimeoutAsync(int number, ReliabilityCounters? reliability,
+    private async Task<PulseDisk?> ReadDiskWithTimeoutAsync(int number, ReliabilityCounters? reliability,
         CancellationToken cancellationToken)
     {
         try
@@ -84,7 +84,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         }
     }
 
-    private StorageDisk? ReadDisk(int number, ReliabilityCounters? reliability)
+    private PulseDisk? ReadDisk(int number, ReliabilityCounters? reliability)
     {
         using var readHandle = NativeStorageIo.Open($@"\\.\PhysicalDrive{number}");
         var descriptorBytes = NativeStorageIo.QueryProperty(readHandle, 0);
@@ -96,17 +96,17 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         var rawIdentity = !string.IsNullOrWhiteSpace(descriptor.Serial)
             ? $"serial|{descriptor.Serial}|{descriptor.Vendor}|{descriptor.Model}"
             : uniqueId is not null ? $"device-id|{uniqueId}|{descriptor.Vendor}|{descriptor.Model}" : null;
-        var confidence = rawIdentity is not null ? StorageIdentityConfidence.HardwareId : StorageIdentityConfidence.SessionOnly;
+        var confidence = rawIdentity is not null ? PulseIdentityConfidence.HardwareId : PulseIdentityConfidence.SessionOnly;
         var diskId = identities.CreateDiskId(rawIdentity ?? $"session|{Environment.MachineName}|{number}|{descriptor.Model}");
         var transport = ToTransport(descriptor.BusType);
-        var technology = transport == StorageTransport.Nvme ? StorageTechnology.Nvme : StorageTechnology.Unknown;
+        var technology = transport == PulseTransport.Nvme ? PulseTechnology.Nvme : PulseTechnology.Unknown;
         var rotationRate = (int?)null;
         var health = reliability?.HealthStatus switch
         {
-            "critical" => StorageHealth.Critical,
-            "warning" => StorageHealth.Degraded,
-            "healthy" => StorageHealth.Healthy,
-            _ => StorageHealth.Unknown
+            "critical" => PulseHealth.Critical,
+            "warning" => PulseHealth.Degraded,
+            "healthy" => PulseHealth.Healthy,
+            _ => PulseHealth.Unknown
         };
         string? healthBasis = reliability?.HealthStatus is { } wmiHealth ? $"Windows Storage MSFT_Disk HealthStatus: {wmiHealth}." : null;
         var temperature = reliability?.TemperatureC;
@@ -127,10 +127,10 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         var readBytes = (string?)null;
         var writtenBytes = (string?)null;
         var smartSupported = (bool?)null;
-        var attributes = new List<StorageSmartAttribute>();
-        var diagnostics = new List<StorageDiagnostic>();
+        var attributes = new List<PulseSmartAttribute>();
+        var diagnostics = new List<PulseDiagnostic>();
 
-        if (transport == StorageTransport.Nvme || descriptor.BusType == 17)
+        if (transport == PulseTransport.Nvme || descriptor.BusType == 17)
         {
             var identify = NativeStorageIo.QueryNvme(readHandle, 19, 1, 1, 4096);
             var nvmeLog = NativeStorageIo.QueryNvme(readHandle, 20, 2, 2, 512);
@@ -138,7 +138,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
             {
                 var parsed = SmartParsers.ParseNvmeHealthLog(nvmeLog, identify ?? []);
                 smartSupported = true;
-                technology = StorageTechnology.Nvme;
+                technology = PulseTechnology.Nvme;
                 health = Worse(health, parsed.Health);
                 healthBasis = Join(healthBasis, parsed.HealthBasis);
                 temperature ??= parsed.TemperatureC;
@@ -168,7 +168,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
                 };
             }
         }
-        else if (transport is StorageTransport.Ata or StorageTransport.Sata or StorageTransport.Usb or StorageTransport.Raid)
+        else if (transport is PulseTransport.Ata or PulseTransport.Sata or PulseTransport.Usb or PulseTransport.Raid)
         {
             try
             {
@@ -177,8 +177,8 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
                 if (identify is { Length: 512 })
                 {
                     var rotationWord = BinaryPrimitives.ReadUInt16LittleEndian(identify.AsSpan(217 * 2, 2));
-                    if (rotationWord == 1) { technology = StorageTechnology.Ssd; rotationRate = 0; }
-                    else if (rotationWord >= 0x0401) { technology = StorageTechnology.Hdd; rotationRate = rotationWord; }
+                    if (rotationWord == 1) { technology = PulseTechnology.Ssd; rotationRate = 0; }
+                    else if (rotationWord >= 0x0401) { technology = PulseTechnology.Hdd; rotationRate = rotationWord; }
                     var supported = (BinaryPrimitives.ReadUInt16LittleEndian(identify.AsSpan(82 * 2, 2)) & 1) != 0;
                     var enabled = (BinaryPrimitives.ReadUInt16LittleEndian(identify.AsSpan(85 * 2, 2)) & 1) != 0;
                     smartSupported = supported;
@@ -212,7 +212,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
             }
         }
 
-        if (transport is StorageTransport.Scsi or StorageTransport.Sas or StorageTransport.Usb or StorageTransport.Raid)
+        if (transport is PulseTransport.Scsi or PulseTransport.Sas or PulseTransport.Usb or PulseTransport.Raid)
         {
             try
             {
@@ -220,7 +220,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
                 var scsi = ReadScsiLogs(commandHandle);
                 attributes.AddRange(scsi.Attributes);
                 temperature ??= scsi.TemperatureC;
-                if (scsi.Health != StorageHealth.Unknown) health = Worse(health, scsi.Health);
+                if (scsi.Health != PulseHealth.Unknown) health = Worse(health, scsi.Health);
                 healthBasis = Join(healthBasis, scsi.HealthBasis);
                 diagnostics.AddRange(scsi.Diagnostics);
             }
@@ -231,12 +231,12 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         }
 
         var seekPenalty = NativeStorageIo.QueryProperty(readHandle, 7, 16);
-        if (technology == StorageTechnology.Unknown && seekPenalty is { Length: >= 9 })
-            technology = seekPenalty[8] == 0 ? StorageTechnology.Ssd : StorageTechnology.Hdd;
-        if (health == StorageHealth.Unknown && reliability?.HealthStatus is null && smartSupported is false)
+        if (technology == PulseTechnology.Unknown && seekPenalty is { Length: >= 9 })
+            technology = seekPenalty[8] == 0 ? PulseTechnology.Ssd : PulseTechnology.Hdd;
+        if (health == PulseHealth.Unknown && reliability?.HealthStatus is null && smartSupported is false)
             diagnostics.Add(Diagnostic("smart.unsupported", "No health protocol is exposed by the device driver.", "Windows Storage"));
 
-        return new StorageDisk(diskId, confidence, number,
+        return new PulseDisk(diskId, confidence, number,
             descriptor.Model ?? $"Physical disk {number}",
             MetricValue(descriptor.Vendor, "STORAGE_DEVICE_DESCRIPTOR"),
             MetricValue(descriptor.Model, "STORAGE_DEVICE_DESCRIPTOR"),
@@ -259,14 +259,14 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
             attributes, diagnostics, DateTimeOffset.UtcNow);
     }
 
-    private StorageDisk UnavailableDisk(int number, ReliabilityCounters? reliability, string code, string message)
+    private PulseDisk UnavailableDisk(int number, ReliabilityCounters? reliability, string code, string message)
     {
         var id = identities.CreateDiskId($"session|{Environment.MachineName}|{number}");
-        return new StorageDisk(id, StorageIdentityConfidence.SessionOnly, number, $"Physical disk {number}",
+        return new PulseDisk(id, PulseIdentityConfidence.SessionOnly, number, $"Physical disk {number}",
             Metric<string>.Unavailable("device query"), Metric<string>.Unavailable("device query"), Metric<string>.Unavailable("device query"),
-            Metric<long>.Unavailable("device query"), StorageTechnology.Unknown, StorageTransport.Unknown,
+            Metric<long>.Unavailable("device query"), PulseTechnology.Unknown, PulseTransport.Unknown,
             Metric<int>.Unavailable("device query"), reliability?.HealthStatus switch
-            { "critical" => StorageHealth.Critical, "warning" => StorageHealth.Degraded, "healthy" => StorageHealth.Healthy, _ => StorageHealth.Unknown },
+            { "critical" => PulseHealth.Critical, "warning" => PulseHealth.Degraded, "healthy" => PulseHealth.Healthy, _ => PulseHealth.Unknown },
             null, Metric<int>.Unavailable("device query"), Metric<int>.Unavailable("device query"), Metric<int>.Unavailable("device query"),
             Metric<int>.Unavailable("device query"), Metric<int>.Unavailable("device query"), Metric<int>.Unavailable("device query"),
             Metric<int>.Unavailable("device query"), Metric<string>.Unavailable("device query"), Metric<string>.Unavailable("device query"),
@@ -294,7 +294,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         }
         foreach (var drive in DriveInfo.GetDrives().Where(static drive => drive.DriveType == DriveType.Network))
         {
-            volumes.Add(new VolumeRead(identities.CreateVolumeId(drive.Name), drive.Name, null, StorageVolumeKind.Network,
+            volumes.Add(new VolumeRead(identities.CreateVolumeId(drive.Name), drive.Name, null, PulseVolumeKind.Network,
                 [drive.Name], null, [], null));
         }
         return volumes;
@@ -308,7 +308,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
             : [];
         var root = mounts.FirstOrDefault() ?? volumeName;
         var driveType = GetDriveType(root);
-        var kind = driveType switch { 2 => StorageVolumeKind.Removable, 3 => StorageVolumeKind.Local, 4 => StorageVolumeKind.Network, 5 => StorageVolumeKind.Optical, _ => StorageVolumeKind.Unknown };
+        var kind = driveType switch { 2 => PulseVolumeKind.Removable, 3 => PulseVolumeKind.Local, 4 => PulseVolumeKind.Network, 5 => PulseVolumeKind.Optical, _ => PulseVolumeKind.Unknown };
         var label = new System.Text.StringBuilder(261);
         var fileSystem = new System.Text.StringBuilder(261);
         GetVolumeInformation(root, label, (uint)label.Capacity, out _, out _, out _, fileSystem, (uint)fileSystem.Capacity);
@@ -368,28 +368,28 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         return string.IsNullOrWhiteSpace(value) ? null : value;
     }
 
-    private static StorageTransport ToTransport(uint bus) => bus switch
+    private static PulseTransport ToTransport(uint bus) => bus switch
     {
-        1 => StorageTransport.Scsi, 3 => StorageTransport.Ata, 4 => StorageTransport.FireWire, 7 => StorageTransport.Usb,
-        8 => StorageTransport.Raid, 10 => StorageTransport.Sas, 11 => StorageTransport.Sata,
-        12 => StorageTransport.Sd, 13 => StorageTransport.Mmc, 14 or 15 or 16 => StorageTransport.Virtual, 17 => StorageTransport.Nvme, _ => StorageTransport.Unknown
+        1 => PulseTransport.Scsi, 3 => PulseTransport.Ata, 4 => PulseTransport.FireWire, 7 => PulseTransport.Usb,
+        8 => PulseTransport.Raid, 10 => PulseTransport.Sas, 11 => PulseTransport.Sata,
+        12 => PulseTransport.Sd, 13 => PulseTransport.Mmc, 14 or 15 or 16 => PulseTransport.Virtual, 17 => PulseTransport.Nvme, _ => PulseTransport.Unknown
     };
 
     private static ScsiSample ReadScsiLogs(SafeFileHandle handle)
     {
-        var diagnostics = new List<StorageDiagnostic>();
-        var attributes = new List<StorageSmartAttribute>();
+        var diagnostics = new List<PulseDiagnostic>();
+        var attributes = new List<PulseSmartAttribute>();
         var temperature = ReadScsiLogPage(handle, 0x0D);
         int? currentTemperature = null;
         if (temperature is not null) attributes.AddRange(ParseScsiPage(temperature, out currentTemperature));
         var exceptions = ReadScsiLogPage(handle, 0x2F);
-        var health = StorageHealth.Unknown;
+        var health = PulseHealth.Unknown;
         string? basis = null;
         if (exceptions is not null)
         {
             attributes.AddRange(ParseScsiPage(exceptions, out _));
             var asc = ReadScsiFailurePredictionAsc(exceptions);
-            if (asc == 0x5D) { health = StorageHealth.Critical; basis = "SCSI Informational Exceptions log reports failure prediction (ASC 5Dh)."; }
+            if (asc == 0x5D) { health = PulseHealth.Critical; basis = "SCSI Informational Exceptions log reports failure prediction (ASC 5Dh)."; }
         }
         if (temperature is null && exceptions is null)
             diagnostics.Add(Diagnostic("scsi.logs_unavailable", "The SCSI log pages were not exposed by the controller.", "SCSI LOG SENSE"));
@@ -425,10 +425,10 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         return page;
     }
 
-    private static IReadOnlyList<StorageSmartAttribute> ParseScsiPage(byte[] page, out int? temperatureC)
+    private static IReadOnlyList<PulseSmartAttribute> ParseScsiPage(byte[] page, out int? temperatureC)
     {
         temperatureC = null;
-        var attributes = new List<StorageSmartAttribute>();
+        var attributes = new List<PulseSmartAttribute>();
         for (var offset = 4; offset + 4 <= page.Length;)
         {
             var parameter = BinaryPrimitives.ReadUInt16BigEndian(page.AsSpan(offset, 2));
@@ -437,7 +437,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
             var raw = Convert.ToHexString(page.AsSpan(offset + 4, length));
             if ((page[0] & 0x3F) == 0x0D && parameter == 0 && length == 1)
                 temperatureC = page[offset + 4] <= 150 ? page[offset + 4] : null;
-            attributes.Add(new StorageSmartAttribute("SCSI", parameter.ToString("X4"), $"SCSI log page 0x{page[0] & 0x3F:X2} parameter {parameter:X4}",
+            attributes.Add(new PulseSmartAttribute("SCSI", parameter.ToString("X4"), $"SCSI log page 0x{page[0] & 0x3F:X2} parameter {parameter:X4}",
                 Metric<string>.Available(raw, "SCSI LOG SENSE"), Metric<int>.Unsupported("SCSI LOG SENSE"),
                 Metric<int>.Unsupported("SCSI LOG SENSE"), Metric<int>.Unsupported("SCSI LOG SENSE"),
                 "SCSI parameter bytes are retained without vendor-specific decoding.", null));
@@ -459,9 +459,9 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         return null;
     }
 
-    private static StorageHealth Worse(StorageHealth left, StorageHealth right)
+    private static PulseHealth Worse(PulseHealth left, PulseHealth right)
     {
-        static int Rank(StorageHealth value) => value switch { StorageHealth.Critical => 4, StorageHealth.Degraded => 3, StorageHealth.Unavailable => 2, StorageHealth.Healthy => 1, _ => 0 };
+        static int Rank(PulseHealth value) => value switch { PulseHealth.Critical => 4, PulseHealth.Degraded => 3, PulseHealth.Unavailable => 2, PulseHealth.Healthy => 1, _ => 0 };
         return Rank(left) >= Rank(right) ? left : right;
     }
 
@@ -471,22 +471,22 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
     private static Metric<string> MetricValue(string? value, string source) => value is null ? Metric<string>.Unavailable(source) : Metric<string>.Available(value, source);
     private static Metric<int> MetricValue(int? value, string source) => value is null ? Metric<int>.Unavailable(source) : Metric<int>.Available(value.Value, source);
     private static Metric<long> MetricValue(long? value, string source) => value is null ? Metric<long>.Unavailable(source) : Metric<long>.Available(value.Value, source);
-    private static StorageDiagnostic Diagnostic(string code, string message, string source) => new(code, message, source, DateTimeOffset.UtcNow);
+    private static PulseDiagnostic Diagnostic(string code, string message, string source) => new(code, message, source, DateTimeOffset.UtcNow);
 
     private sealed record Descriptor(string? Vendor, string? Model, string? Firmware, string? Serial, uint BusType);
-    private sealed record VolumeRead(string Id, string? Label, string? FileSystem, StorageVolumeKind Kind,
+    private sealed record VolumeRead(string Id, string? Label, string? FileSystem, PulseVolumeKind Kind,
         IReadOnlyList<string> Mounts, long? Capacity, IReadOnlyList<int> DeviceNumbers, VolumeStorageValue? Storage,
         string? LocalMountFingerprint = null)
     {
-        public StorageVolume Contract => new(Id, Label, FileSystem, Kind, Mounts,
+        public PulseVolume Contract => new(Id, Label, FileSystem, Kind, Mounts,
             MetricValue(Capacity, "Windows volume inventory"),
             MetricValue(Storage?.FreeBytes, "GetDiskFreeSpaceEx"),
             MetricValue(Storage is { CapacityBytes: { } total, FreeBytes: { } free } ? Math.Max(0, total - free) : null, "GetDiskFreeSpaceEx"),
             [], Storage is null ? "Volume capacity is unavailable." : null, LocalMountFingerprint);
     }
     private sealed record VolumeStorageValue(long? CapacityBytes, long? FreeBytes);
-    private sealed record ScsiSample(StorageHealth Health, string? HealthBasis, int? TemperatureC,
-        IReadOnlyList<StorageSmartAttribute> Attributes, IReadOnlyList<StorageDiagnostic> Diagnostics);
+    private sealed record ScsiSample(PulseHealth Health, string? HealthBasis, int? TemperatureC,
+        IReadOnlyList<PulseSmartAttribute> Attributes, IReadOnlyList<PulseDiagnostic> Diagnostics);
 
     private delegate bool VolumeEnumerator(IntPtr handle, System.Text.StringBuilder volumeName, uint length);
 

@@ -17,8 +17,8 @@ internal sealed class RemoteProtocolException(string code, string message, bool 
 /// <summary>HTTPS-only implementation of the public Orinasako Pulse server protocol.</summary>
 internal sealed class RemoteProtocolClient(HttpClient httpClient, RemoteConnectionVault vault)
 {
-    private const int MaximumResponseBytes = StorageProtocol.MaxFrameBytes;
-    private static readonly JsonSerializerOptions Json = StorageContractJson.Options;
+    private const int MaximumResponseBytes = PulseProtocol.MaxFrameBytes;
+    private static readonly JsonSerializerOptions Json = PulseContractJson.Options;
     private static readonly Regex AgentIdPattern = new("^[A-F0-9]{40}$", RegexOptions.CultureInvariant);
 
     public async Task<StoredRemoteConnection> EnrollAsync(string serverUrl, string enrollmentCode,
@@ -38,8 +38,8 @@ internal sealed class RemoteProtocolClient(HttpClient httpClient, RemoteConnecti
             {
                 response = await SendJsonNoAuthAsync<RemoteEnrollmentResponse>(server,
                     "agents/enroll", HttpMethod.Post,
-                    new RemoteEnrollmentRequest(requestId, enrollmentCode, agentId, StorageProtocol.Major,
-                        StorageProtocol.Minor, agentVersion), token);
+                    new RemoteEnrollmentRequest(requestId, enrollmentCode, agentId, PulseProtocol.Major,
+                        PulseProtocol.Minor, agentVersion), token);
                 break;
             }
             catch (RemoteProtocolException error) when (error.Retryable && attempt < 4)

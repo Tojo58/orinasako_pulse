@@ -70,9 +70,9 @@ public sealed class FileInventoryTests
     [Fact]
     public void FilesystemIpcIsAdministrativeAndNotRemote()
     {
-        Assert.True(StorageProtocol.RequiresAdministrator(StorageOperation.FileWatchConfigure));
-        Assert.True(StorageProtocol.RequiresAdministrator(StorageOperation.FileInventoryPage));
-        Assert.True(StorageProtocol.RequiresAdministrator(StorageOperation.FileChanges));
+        Assert.True(PulseProtocol.RequiresAdministrator(PulseOperation.FileWatchConfigure));
+        Assert.True(PulseProtocol.RequiresAdministrator(PulseOperation.FileInventoryPage));
+        Assert.True(PulseProtocol.RequiresAdministrator(PulseOperation.FileChanges));
         Assert.DoesNotContain(Enum.GetNames<RemoteCommandKind>(), name => name.Contains("File", StringComparison.OrdinalIgnoreCase));
     }
 }

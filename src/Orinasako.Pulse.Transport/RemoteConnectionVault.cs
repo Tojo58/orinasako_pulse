@@ -22,7 +22,7 @@ public interface ISecretProtector : Orinasako.Pulse.Core.IMachineKeyProtector { 
 
 internal sealed class WindowsDpapiSecretProtector : ISecretProtector
 {
-    private static readonly byte[] Entropy = "StorageAgent.ConnectionVault.v1"u8.ToArray();
+    private static readonly byte[] Entropy = "OrinasakoPulse.ConnectionVault.v2"u8.ToArray();
 
     public byte[] Protect(ReadOnlySpan<byte> plaintext)
     {
@@ -42,9 +42,9 @@ internal sealed class RemoteConnectionVault(ISecretProtector protector, string? 
 {
     private const int MaximumVaultBytes = 32 * 1024 * 1024;
     private const int MaximumPendingEventsPerConnection = 1000;
-    private static readonly JsonSerializerOptions Json = StorageContractJson.Options;
+    private static readonly JsonSerializerOptions Json = PulseContractJson.Options;
     private readonly string _filePath = filePath ?? Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "StorageAgent", "connections.vault");
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OrinasakoPulse", "connections.vault");
     private readonly object _gate = new();
 
     public IReadOnlyList<RemoteConnectionInfo> List()

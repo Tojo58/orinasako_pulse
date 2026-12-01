@@ -5,7 +5,7 @@ using Orinasako.Pulse.Contracts;
 namespace Orinasako.Pulse.Core;
 
 public sealed record ParsedSmartData(
-    StorageHealth Health,
+    PulseHealth Health,
     string? HealthBasis,
     int? TemperatureC,
     int? WarningTemperatureC,
@@ -20,7 +20,7 @@ public sealed record ParsedSmartData(
     string? ErrorLogEntries,
     string? DataReadBytes,
     string? DataWrittenBytes,
-    IReadOnlyList<StorageSmartAttribute> Attributes);
+    IReadOnlyList<PulseSmartAttribute> Attributes);
 
 public static class SmartParsers
 {
@@ -61,9 +61,9 @@ public static class SmartParsers
         var criticalThermal = temperature is not null && criticalTemperature is not null && temperature >= criticalTemperature;
         var warningThermal = temperature is not null && warningTemperature is not null && temperature >= warningTemperature;
         var hasMediaErrors = !string.Equals(mediaErrors, "0", StringComparison.Ordinal);
-        var health = criticalFlag || spareFailed || criticalThermal ? StorageHealth.Critical
-            : warningFlag || warningThermal || wear >= 100 || hasMediaErrors ? StorageHealth.Degraded
-            : StorageHealth.Healthy;
+        var health = criticalFlag || spareFailed || criticalThermal ? PulseHealth.Critical
+            : warningFlag || warningThermal || wear >= 100 || hasMediaErrors ? PulseHealth.Degraded
+            : PulseHealth.Healthy;
         var basis = criticalFlag ? $"NVMe critical-warning mask 0x{warning:X2}."
             : spareFailed ? "Available spare is below the controller-reported threshold."
             : criticalThermal ? "Composite temperature reached the controller-reported critical threshold."
@@ -73,7 +73,7 @@ public static class SmartParsers
             : hasMediaErrors ? "The controller reports accumulated media/data-integrity errors."
             : "The NVMe health log was read and reports no active health warning.";
 
-        var attributes = new List<StorageSmartAttribute>
+        var attributes = new List<PulseSmartAttribute>
         {
             Standard("NVMe", "criticalWarning", "Critical warning mask", warning.ToString("X2"), "hex mask", "Bit fields defined by NVMe."),
             Standard("NVMe", "temperature", "Composite temperature", temperature?.ToString(), "°C", null),
@@ -93,12 +93,12 @@ public static class SmartParsers
             mediaErrors, errorEntries, readBytes, writtenBytes, attributes);
     }
 
-    public static IReadOnlyList<StorageSmartAttribute> ParseAtaAttributes(ReadOnlySpan<byte> smartData,
+    public static IReadOnlyList<PulseSmartAttribute> ParseAtaAttributes(ReadOnlySpan<byte> smartData,
         ReadOnlySpan<byte> thresholdData = default)
     {
         if (smartData.Length != SectorSize) throw new InvalidDataException("ATA SMART data must contain exactly 512 bytes.");
         var thresholds = thresholdData.Length == SectorSize ? ParseAtaThresholds(thresholdData) : new Dictionary<int, int>();
-        var result = new List<StorageSmartAttribute>();
+        var result = new List<PulseSmartAttribute>();
         for (var offset = 2; offset + 12 <= 362; offset += 12)
         {
             var id = smartData[offset];
@@ -107,7 +107,7 @@ public static class SmartParsers
             var raw = Convert.ToHexString(smartData.Slice(offset + 5, 6));
             var threshold = thresholds.GetValueOrDefault(id);
             var normalized = smartData[offset + 3];
-            result.Add(new StorageSmartAttribute("ATA", id.ToString("D3"), AtaNames.GetValueOrDefault(id, $"Vendor-defined attribute {id}"),
+            result.Add(new PulseSmartAttribute("ATA", id.ToString("D3"), AtaNames.GetValueOrDefault(id, $"Vendor-defined attribute {id}"),
                 Metric<string>.Available(raw, "ATA SMART attribute raw bytes"),
                 Metric<int>.Available(normalized, "ATA SMART normalized value"),
                 Metric<int>.Available(smartData[offset + 4], "ATA SMART normalized worst value"),
@@ -118,15 +118,15 @@ public static class SmartParsers
         return result;
     }
 
-    public static StorageHealth AssessAtaHealth(bool smartSupported, bool smartEnabled, bool? thresholdExceeded,
-        IReadOnlyList<StorageSmartAttribute> attributes)
+    public static PulseHealth AssessAtaHealth(bool smartSupported, bool smartEnabled, bool? thresholdExceeded,
+        IReadOnlyList<PulseSmartAttribute> attributes)
     {
-        if (!smartSupported || !smartEnabled) return StorageHealth.Unknown;
-        if (thresholdExceeded == true) return StorageHealth.Critical;
-        if (thresholdExceeded == false) return StorageHealth.Healthy;
+        if (!smartSupported || !smartEnabled) return PulseHealth.Unknown;
+        if (thresholdExceeded == true) return PulseHealth.Critical;
+        if (thresholdExceeded == false) return PulseHealth.Healthy;
         var tripped = attributes.Any(attribute => attribute.Interpretation?.StartsWith("Marked as a pre-failure", StringComparison.Ordinal) == true &&
             attribute.NormalizedValue.HasValue && attribute.ThresholdValue.HasValue && attribute.NormalizedValue.Value <= attribute.ThresholdValue.Value);
-        return tripped ? StorageHealth.Critical : StorageHealth.Unknown;
+        return tripped ? PulseHealth.Critical : PulseHealth.Unknown;
     }
 
     public static IReadOnlyDictionary<int, int> ParseAtaThresholds(ReadOnlySpan<byte> data)
@@ -144,7 +144,7 @@ public static class SmartParsers
     private static string UInt128Decimal(ReadOnlySpan<byte> bytes, int multiplier = 1) =>
         (new BigInteger(bytes, isUnsigned: true, isBigEndian: false) * multiplier).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    private static StorageSmartAttribute Standard(string protocol, string id, string name, string? raw, string? unit, string? interpretation) =>
+    private static PulseSmartAttribute Standard(string protocol, string id, string name, string? raw, string? unit, string? interpretation) =>
         new(protocol, id, name,
             raw is null ? Metric<string>.Unavailable("NVMe health information log") : Metric<string>.Available(raw, "NVMe health information log"),
             Metric<int>.Unsupported("NVMe health information log", "No normalized vendor-independent value is defined."),

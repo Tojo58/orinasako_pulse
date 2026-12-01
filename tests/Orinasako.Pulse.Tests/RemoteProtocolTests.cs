@@ -12,7 +12,7 @@ public sealed class RemoteProtocolTests
     [Fact]
     public void VaultEncryptsCredentialsAndPersistsOfflineDataPerConnection()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"storage-agent-vault-{Guid.NewGuid():N}.bin");
+        var path = Path.Combine(Path.GetTempPath(), $"orinasako-pulse-vault-{Guid.NewGuid():N}.bin");
         try
         {
             var vault = new RemoteConnectionVault(new TestSecretProtector(), path);
@@ -25,8 +25,8 @@ public sealed class RemoteProtocolTests
                     null, null, RemoteConnectionState.Connected, null),
                 "access-token-one", "refresh-token-one", DateTimeOffset.UtcNow.AddMinutes(10),
                 DateTimeOffset.UtcNow.AddDays(10), new RemoteSnapshotEnvelope(deliveryId, AgentId, snapshot),
-                [new RemoteChangeEnvelope(eventId, AgentId, new StorageChange(StorageChangeKind.HealthChanged,
-                    "disk-id", StorageHealth.Healthy, StorageHealth.Degraded, DateTimeOffset.UtcNow))], [],
+                [new RemoteChangeEnvelope(eventId, AgentId, new PulseChange(PulseChangeKind.HealthChanged,
+                    "disk-id", PulseHealth.Healthy, PulseHealth.Degraded, DateTimeOffset.UtcNow))], [],
                 [new RemoteCommandResult(commandId, true, null, snapshot, null, DateTimeOffset.UtcNow)]));
 
             var storedFile = File.ReadAllText(path);
@@ -66,7 +66,7 @@ public sealed class RemoteProtocolTests
     [Fact]
     public async Task RefreshReusesPersistedRequestIdAfterServiceRestart()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"storage-agent-vault-{Guid.NewGuid():N}.bin");
+        var path = Path.Combine(Path.GetTempPath(), $"orinasako-pulse-vault-{Guid.NewGuid():N}.bin");
         var requestId = Guid.NewGuid().ToString();
         try
         {
@@ -105,7 +105,7 @@ public sealed class RemoteProtocolTests
     [Fact]
     public void VaultRejectsOverflowInsteadOfDroppingPendingCommandResults()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"storage-agent-vault-{Guid.NewGuid():N}.bin");
+        var path = Path.Combine(Path.GetTempPath(), $"orinasako-pulse-vault-{Guid.NewGuid():N}.bin");
         try
         {
             var vault = new RemoteConnectionVault(new TestSecretProtector(), path);
@@ -131,12 +131,12 @@ public sealed class RemoteProtocolTests
     [Fact]
     public async Task LocalSnapshotIsEncryptedAtRestAndRestored()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"storage-agent-snapshot-{Guid.NewGuid():N}.bin");
+        var path = Path.Combine(Path.GetTempPath(), $"orinasako-pulse-snapshot-{Guid.NewGuid():N}.bin");
         try
         {
-            var store = new StorageSnapshotStore(new TestSecretProtector(), path);
-            var snapshot = new StorageSnapshot(StorageProtocol.Major, StorageProtocol.Minor, DateTimeOffset.UtcNow,
-                [], [], [new StorageDiagnostic("private-diagnostic", "detail", "test", DateTimeOffset.UtcNow)]);
+            var store = new PulseSnapshotStore(new TestSecretProtector(), path);
+            var snapshot = new PulseSnapshot(PulseProtocol.Major, PulseProtocol.Minor, DateTimeOffset.UtcNow,
+                [], [], [new PulseDiagnostic("private-diagnostic", "detail", "test", DateTimeOffset.UtcNow)]);
             await store.WriteAsync(snapshot, CancellationToken.None);
             Assert.DoesNotContain("private-diagnostic", File.ReadAllText(path), StringComparison.Ordinal);
             var restored = await store.ReadAsync(CancellationToken.None);
@@ -148,7 +148,7 @@ public sealed class RemoteProtocolTests
     [Fact]
     public async Task EnrollmentUsesConfiguredProtocolRootAndRetriesWithSameIdempotencyKey()
     {
-        var path = Path.Combine(Path.GetTempPath(), $"storage-agent-vault-{Guid.NewGuid():N}.bin");
+        var path = Path.Combine(Path.GetTempPath(), $"orinasako-pulse-vault-{Guid.NewGuid():N}.bin");
         try
         {
             var vault = new RemoteConnectionVault(new TestSecretProtector(), path);
@@ -167,10 +167,10 @@ public sealed class RemoteProtocolTests
             });
             using var http = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
             var remote = new RemoteProtocolClient(http, vault);
-            var connection = await remote.EnrollAsync("https://server.example/root/api/storage-agent/v1", "one-time-code", AgentId, "1.0.0", CancellationToken.None);
+            var connection = await remote.EnrollAsync("https://server.example/root/api/orinasako-pulse/v2", "one-time-code", AgentId, "1.0.0", CancellationToken.None);
 
             Assert.Equal(2, requests.Count);
-            Assert.All(requests, static request => Assert.StartsWith("https://server.example/root/api/storage-agent/v1/agents/enroll", request.Url, StringComparison.Ordinal));
+            Assert.All(requests, static request => Assert.StartsWith("https://server.example/root/api/orinasako-pulse/v2/agents/enroll", request.Url, StringComparison.Ordinal));
             using var first = JsonDocument.Parse(requests[0].Body);
             using var second = JsonDocument.Parse(requests[1].Body);
             Assert.Equal(first.RootElement.GetProperty("requestId").GetString(), second.RootElement.GetProperty("requestId").GetString());
@@ -190,7 +190,7 @@ public sealed class RemoteProtocolTests
     [InlineData("https://agent.localhost")]
     public async Task EnrollmentRejectsInsecureOrAmbiguousServerUrls(string serverUrl)
     {
-        var path = Path.Combine(Path.GetTempPath(), $"storage-agent-vault-{Guid.NewGuid():N}.bin");
+        var path = Path.Combine(Path.GetTempPath(), $"orinasako-pulse-vault-{Guid.NewGuid():N}.bin");
         try
         {
             var vault = new RemoteConnectionVault(new TestSecretProtector(), path);
@@ -201,14 +201,14 @@ public sealed class RemoteProtocolTests
         finally { if (File.Exists(path)) File.Delete(path); }
     }
 
-    private static StorageSnapshot CreateSnapshot() => new(StorageProtocol.Major, StorageProtocol.Minor,
+    private static PulseSnapshot CreateSnapshot() => new(PulseProtocol.Major, PulseProtocol.Minor,
         DateTimeOffset.UtcNow, [], [], []);
 
     private const string AgentId = "0123456789ABCDEF0123456789ABCDEF01234567";
 
     private static HttpResponseMessage JsonResponse<T>(T value) => new(HttpStatusCode.OK)
     {
-        Content = new StringContent(JsonSerializer.Serialize(value, StorageContractJson.Options), Encoding.UTF8, "application/json")
+        Content = new StringContent(JsonSerializer.Serialize(value, PulseContractJson.Options), Encoding.UTF8, "application/json")
     };
 
     private sealed class DelegateHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler

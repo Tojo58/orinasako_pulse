@@ -6,7 +6,7 @@ The agent works without an Internet connection or remote account. Remote connect
 
 ## System monitoring
 
-The existing service now includes independent Windows system collectors in addition to native SMART. Run `pulse system --json` to obtain the storage inventory and system telemetry in one JSON response. Commands that need administrator access request Windows consent automatically; the elevated process runs only after the user approves the UAC prompt. A remote server receives only storage by default; to opt into additional categories during pairing, use `pulse connect --server https://inventory.example/api/storage-agent/v1 --collectors cpu,memory,gpu`. To include storage as well, specify `--collectors storage,cpu,memory,gpu`. The backend must support the optional versioned `system` envelope property in OpenAPI before opting in. Existing connections remain storage-only; disconnect and re-enroll to change permissions. See [system monitoring](docs/system-monitoring.md).
+The existing service now includes independent Windows system collectors in addition to native SMART. Run `pulse system --json` to obtain the storage inventory and system telemetry in one JSON response. Commands that need administrator access request Windows consent automatically; the elevated process runs only after the user approves the UAC prompt. A remote server receives only storage by default; to opt into additional categories during pairing, use `pulse connect --server https://inventory.example/api/orinasako-pulse/v2 --collectors cpu,memory,gpu`. To include storage as well, specify `--collectors storage,cpu,memory,gpu`. The backend must support the optional versioned `system` envelope property in OpenAPI before opting in. Existing connections remain storage-only; disconnect and re-enroll to change permissions. See [system monitoring](docs/system-monitoring.md).
 
 ## Components
 
@@ -39,7 +39,7 @@ Run the packaged installer as an elevated Windows administrator. Installation cr
 
 ```text
 pulse status
-pulse connect --server https://inventory.example/api/storage-agent/v1
+pulse connect --server https://inventory.example/api/orinasako-pulse/v2
 pulse connections list
 pulse sync
 pulse logs 100
@@ -50,7 +50,7 @@ pulse disconnect <connection-id>
 
 ## Remote protocol
 
-Any backend can implement the versioned protocol using the [OpenAPI document](docs/openapi.yaml). The `--server` value is the exact HTTPS protocol root (conventionally `/api/storage-agent/v1`); it may be mounted at another path by the server. Enrollment codes are created by the server's authenticated administrative interface; the operator enters the code in the local CLI. The backend redeems the code once, issues a connection-scoped token pair and binds the pseudonymous agent ID to server-side authorization. The agent sends snapshots/events, retrieves only documented read-only diagnostic requests, rotates tokens and retries queued data after outages.
+Any backend can implement the versioned protocol using the [OpenAPI document](docs/openapi.yaml). The `--server` value is the exact HTTPS protocol root (conventionally `/api/orinasako-pulse/v2`); it may be mounted at another path by the server. Enrollment codes are created by the server's authenticated administrative interface; the operator enters the code in the local CLI. The backend redeems the code once, issues a connection-scoped token pair and binds the pseudonymous agent ID to server-side authorization. The agent sends snapshots/events, retrieves only documented read-only diagnostic requests, rotates tokens and retries queued data after outages.
 
 See [protocol and server integration](docs/protocol.md), [architecture](docs/architecture.md), [hardware support](docs/hardware-support.md), and the [ASP.NET minimal API integration example](examples/server-dotnet/README.md).
 

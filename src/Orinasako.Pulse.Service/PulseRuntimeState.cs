@@ -5,20 +5,20 @@ using Orinasako.Pulse.Contracts;
 
 namespace Orinasako.Pulse.Service;
 
-public sealed class StorageChangeHub
+public sealed class PulseChangeHub
 {
     private readonly object _gate = new();
-    private readonly HashSet<Channel<StorageChange>> _subscribers = [];
+    private readonly HashSet<Channel<PulseChange>> _subscribers = [];
 
-    public void Publish(StorageChange change)
+    public void Publish(PulseChange change)
     {
         lock (_gate)
             foreach (var subscriber in _subscribers) subscriber.Writer.TryWrite(change);
     }
 
-    public async Task<StorageChange?> WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    public async Task<PulseChange?> WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var channel = Channel.CreateBounded<StorageChange>(new BoundedChannelOptions(16)
+        var channel = Channel.CreateBounded<PulseChange>(new BoundedChannelOptions(16)
         {
             SingleReader = true,
             SingleWriter = false,
@@ -40,15 +40,15 @@ public sealed class StorageChangeHub
     }
 }
 
-public sealed class StorageSnapshotStore(ISecretProtector protector, string? path = null)
+public sealed class PulseSnapshotStore(ISecretProtector protector, string? path = null)
 {
     private const long MaximumSnapshotBytes = 16 * 1024 * 1024;
-    private static readonly JsonSerializerOptions Json = StorageContractJson.Options;
+    private static readonly JsonSerializerOptions Json = PulseContractJson.Options;
     private readonly string _path = path ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
         "OrinasakoPulse", "snapshot.json");
 
-    public async Task<StorageSnapshot?> ReadAsync(CancellationToken token)
+    public async Task<PulseSnapshot?> ReadAsync(CancellationToken token)
     {
         if (!File.Exists(_path)) return null;
         try
@@ -61,7 +61,7 @@ public sealed class StorageSnapshotStore(ISecretProtector protector, string? pat
             if (memory.Length > MaximumSnapshotBytes) return null;
             var ciphertext = memory.ToArray();
             var plaintext = protector.Unprotect(ciphertext);
-            try { return JsonSerializer.Deserialize<StorageSnapshot>(plaintext, Json); }
+            try { return JsonSerializer.Deserialize<PulseSnapshot>(plaintext, Json); }
             finally
             {
                 System.Security.Cryptography.CryptographicOperations.ZeroMemory(ciphertext);
@@ -74,7 +74,7 @@ public sealed class StorageSnapshotStore(ISecretProtector protector, string? pat
         }
     }
 
-    public async Task WriteAsync(StorageSnapshot snapshot, CancellationToken token)
+    public async Task WriteAsync(PulseSnapshot snapshot, CancellationToken token)
     {
         var directory = Path.GetDirectoryName(_path)!;
         Directory.CreateDirectory(directory);
@@ -105,15 +105,15 @@ public sealed class StorageSnapshotStore(ISecretProtector protector, string? pat
     }
 }
 
-public sealed class StorageRuntimeState(StorageSnapshotStore store, StorageChangeHub changes)
+public sealed class PulseRuntimeState(PulseSnapshotStore store, PulseChangeHub changes)
 {
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
-    private StorageSnapshot? _snapshot;
+    private PulseSnapshot? _snapshot;
     private string? _lastError;
     private DateTimeOffset _startedAt = DateTimeOffset.UtcNow;
     private DateTimeOffset _lastRefreshAt;
 
-    public StorageSnapshot? Snapshot => Volatile.Read(ref _snapshot);
+    public PulseSnapshot? Snapshot => Volatile.Read(ref _snapshot);
     public string? LastError => Volatile.Read(ref _lastError);
     public DateTimeOffset StartedAt => _startedAt;
     public DateTimeOffset LastRefreshAt => _lastRefreshAt;
@@ -124,7 +124,7 @@ public sealed class StorageRuntimeState(StorageSnapshotStore store, StorageChang
         _snapshot = await store.ReadAsync(token);
     }
 
-    public async Task<StorageSnapshot> RefreshAsync(Orinasako.Pulse.Core.IStorageCollector collector,
+    public async Task<PulseSnapshot> RefreshAsync(Orinasako.Pulse.Core.IStorageCollector collector,
         bool force, CancellationToken token)
     {
         await _refreshGate.WaitAsync(token);
@@ -150,30 +150,30 @@ public sealed class StorageRuntimeState(StorageSnapshotStore store, StorageChang
         finally { _refreshGate.Release(); }
     }
 
-    public OrinasakoPulseStatus Status(string version) => new(version, StorageProtocol.Major, StorageProtocol.Minor,
+    public OrinasakoPulseStatus Status(string version) => new(version, PulseProtocol.Major, PulseProtocol.Minor,
         Snapshot is not null, StartedAt, _lastRefreshAt, LastError);
 
-    private static IEnumerable<string> VolumeSignature(StorageSnapshot snapshot, string diskId) =>
+    private static IEnumerable<string> VolumeSignature(PulseSnapshot snapshot, string diskId) =>
         snapshot.Volumes.Where(volume => volume.PhysicalDiskIds.Contains(diskId, StringComparer.Ordinal))
             .OrderBy(volume => volume.Id, StringComparer.Ordinal)
-            .Select(volume => JsonSerializer.Serialize(volume, StorageContractJson.Options));
+            .Select(volume => JsonSerializer.Serialize(volume, PulseContractJson.Options));
 
-    private void PublishChanges(StorageSnapshot? previous, StorageSnapshot next)
+    private void PublishChanges(PulseSnapshot? previous, PulseSnapshot next)
     {
-        var oldById = previous?.Disks.ToDictionary(static disk => disk.Id, StringComparer.Ordinal) ?? new Dictionary<string, StorageDisk>(StringComparer.Ordinal);
+        var oldById = previous?.Disks.ToDictionary(static disk => disk.Id, StringComparer.Ordinal) ?? new Dictionary<string, PulseDisk>(StringComparer.Ordinal);
         var newById = next.Disks.ToDictionary(static disk => disk.Id, StringComparer.Ordinal);
         var now = DateTimeOffset.UtcNow;
         foreach (var disk in newById.Values)
         {
             if (!oldById.TryGetValue(disk.Id, out var old))
-                changes.Publish(new StorageChange(StorageChangeKind.DeviceArrived, disk.Id, null, disk.Health, now));
+                changes.Publish(new PulseChange(PulseChangeKind.DeviceArrived, disk.Id, null, disk.Health, now));
             else if (old.Health != disk.Health)
-                changes.Publish(new StorageChange(StorageChangeKind.HealthChanged, disk.Id, old.Health, disk.Health, now));
+                changes.Publish(new PulseChange(PulseChangeKind.HealthChanged, disk.Id, old.Health, disk.Health, now));
             else if (old.TemperatureC != disk.TemperatureC || old.LifeRemainingPercent != disk.LifeRemainingPercent ||
                 !VolumeSignature(previous!, disk.Id).SequenceEqual(VolumeSignature(next, disk.Id)))
-                changes.Publish(new StorageChange(StorageChangeKind.MetricsChanged, disk.Id, old.Health, disk.Health, now));
+                changes.Publish(new PulseChange(PulseChangeKind.MetricsChanged, disk.Id, old.Health, disk.Health, now));
         }
         foreach (var old in oldById.Values)
-            if (!newById.ContainsKey(old.Id)) changes.Publish(new StorageChange(StorageChangeKind.DeviceRemoved, old.Id, old.Health, null, now));
+            if (!newById.ContainsKey(old.Id)) changes.Publish(new PulseChange(PulseChangeKind.DeviceRemoved, old.Id, old.Health, null, now));
     }
 }

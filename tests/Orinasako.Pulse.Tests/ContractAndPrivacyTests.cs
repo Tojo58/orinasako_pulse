@@ -11,10 +11,10 @@ public sealed class ContractAndPrivacyTests
     [Fact]
     public void ContractHasExplicitMetricAvailabilityAndNoSerialField()
     {
-        var disk = new StorageDisk("0123456789ABCDEF0123456789ABCDEF01234567", StorageIdentityConfidence.HardwareId,
+        var disk = new PulseDisk("0123456789ABCDEF0123456789ABCDEF01234567", PulseIdentityConfidence.HardwareId,
             0, "Model", Metric<string>.Unavailable("driver"), Metric<string>.Available("Model", "descriptor"),
-            Metric<string>.Unavailable("driver"), Metric<long>.Available(1000, "ioctl"), StorageTechnology.Unknown,
-            StorageTransport.Unknown, Metric<int>.Unavailable("driver"), StorageHealth.Unknown, null,
+            Metric<string>.Unavailable("driver"), Metric<long>.Available(1000, "ioctl"), PulseTechnology.Unknown,
+            PulseTransport.Unknown, Metric<int>.Unavailable("driver"), PulseHealth.Unknown, null,
             Metric<int>.Unavailable("smart"), Metric<int>.Unavailable("smart"), Metric<int>.Unavailable("smart"),
             Metric<int>.Unavailable("smart"), Metric<int>.Unavailable("smart"), Metric<int>.Unavailable("smart"),
             Metric<int>.Unavailable("smart"), Metric<string>.Unavailable("smart"), Metric<string>.Unavailable("smart"),
@@ -24,12 +24,12 @@ public sealed class ContractAndPrivacyTests
             Metric<string>.Unavailable("smart"), Metric<string>.Unavailable("smart"), Metric<bool>.Unavailable("smart"),
             [], [], DateTimeOffset.UtcNow);
 
-        var json = JsonSerializer.Serialize(disk, StorageContractJson.Options);
+        var json = JsonSerializer.Serialize(disk, PulseContractJson.Options);
         Assert.Contains("\"status\":\"unavailable\"", json);
         Assert.DoesNotContain("serial", json, StringComparison.OrdinalIgnoreCase);
         using var document = JsonDocument.Parse(json);
         Assert.Equal(JsonValueKind.Null, document.RootElement.GetProperty("temperatureC").GetProperty("value").ValueKind);
-        var roundTrip = JsonSerializer.Deserialize<StorageDisk>(json, StorageContractJson.Options)!;
+        var roundTrip = JsonSerializer.Deserialize<PulseDisk>(json, PulseContractJson.Options)!;
         Assert.Equal(MetricStatus.Unavailable, roundTrip.TemperatureC.Status);
         Assert.False(roundTrip.TemperatureC.HasValue);
     }
@@ -61,19 +61,19 @@ public sealed class ContractAndPrivacyTests
     {
         var keyPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "identity.key");
         var identity = new MachineIdentityStore(keyPath, new TestIdentityProtector());
-        var disk = TestDisk("local-disk-id") with { Transport = StorageTransport.Sd };
-        var snapshot = new StorageSnapshot(StorageProtocol.Major, StorageProtocol.Minor, DateTimeOffset.UtcNow,
+        var disk = TestDisk("local-disk-id") with { Transport = PulseTransport.Sd };
+        var snapshot = new PulseSnapshot(PulseProtocol.Major, PulseProtocol.Minor, DateTimeOffset.UtcNow,
             [disk],
-            [new StorageVolume("local-volume-id", "private-label", "NTFS", StorageVolumeKind.Local,
+            [new PulseVolume("local-volume-id", "private-label", "NTFS", PulseVolumeKind.Local,
                 [@"C:\Users\Person\Mount"], Metric<long>.Available(1024, "test"),
                 Metric<long>.Available(512, "test"), Metric<long>.Available(512, "test"), [disk.Id], null, "local-only-mount-fingerprint")], []);
 
         var remote = RemoteTelemetrySanitizer.Snapshot(snapshot, "https://one.example", identity);
-        var json = JsonSerializer.Serialize(remote, StorageContractJson.Options);
+        var json = JsonSerializer.Serialize(remote, PulseContractJson.Options);
         Assert.Empty(Assert.Single(remote.Volumes).MountPoints);
         Assert.Null(Assert.Single(remote.Volumes).Label);
         Assert.Null(Assert.Single(remote.Volumes).LocalMountFingerprint);
-        Assert.Equal(StorageTransport.Other, Assert.Single(remote.Disks).Transport);
+        Assert.Equal(PulseTransport.Other, Assert.Single(remote.Disks).Transport);
         Assert.DoesNotContain("local-only-mount-fingerprint", json, StringComparison.Ordinal);
         Assert.NotEqual(disk.Id, Assert.Single(remote.Disks).Id);
         Assert.Null(Assert.Single(remote.Disks).DeviceNumber);
@@ -85,33 +85,33 @@ public sealed class ContractAndPrivacyTests
     [Fact]
     public void NetworkVolumeHasNoPhysicalDiskAssociation()
     {
-        var volume = new StorageVolume("id", "nas", null, StorageVolumeKind.Network, ["\\\\server\\share\\"],
+        var volume = new PulseVolume("id", "nas", null, PulseVolumeKind.Network, ["\\\\server\\share\\"],
             Metric<long>.Unavailable("network volumes are not queried"), Metric<long>.Unavailable("network volumes are not queried"),
             Metric<long>.Unavailable("network volumes are not queried"), [], "Remote NAS SMART is not queried locally.");
-        Assert.Equal(StorageVolumeKind.Network, volume.Kind);
+        Assert.Equal(PulseVolumeKind.Network, volume.Kind);
         Assert.Empty(volume.PhysicalDiskIds);
     }
 
     [Fact]
     public void ProtocolMajorIsVersionedAndRefreshIsExplicit()
     {
-        var request = new StorageRequest(StorageProtocol.Major, StorageProtocol.Minor, "id", StorageOperation.Refresh, Force: true);
-        var json = JsonSerializer.Serialize(request, StorageContractJson.Options);
-        var roundTrip = JsonSerializer.Deserialize<StorageRequest>(json, StorageContractJson.Options)!;
-        Assert.Equal(StorageOperation.Refresh, roundTrip.Operation);
+        var request = new PulseRequest(PulseProtocol.Major, PulseProtocol.Minor, "id", PulseOperation.Refresh, Force: true);
+        var json = JsonSerializer.Serialize(request, PulseContractJson.Options);
+        var roundTrip = JsonSerializer.Deserialize<PulseRequest>(json, PulseContractJson.Options)!;
+        Assert.Equal(PulseOperation.Refresh, roundTrip.Operation);
         Assert.True(roundTrip.Force);
     }
 
     [Fact]
     public void NonAdministrativeClientsAreRestrictedToLocalReadOperations()
     {
-        foreach (var operation in Enum.GetValues<StorageOperation>())
+        foreach (var operation in Enum.GetValues<PulseOperation>())
         {
-            var readOnly = operation is StorageOperation.Status or StorageOperation.Inventory or
-                StorageOperation.Diagnostics or StorageOperation.ResolvePath or StorageOperation.Subscribe;
-            Assert.Equal(!readOnly, StorageProtocol.RequiresAdministrator(operation));
+            var readOnly = operation is PulseOperation.Status or PulseOperation.Inventory or
+                PulseOperation.Diagnostics or PulseOperation.ResolvePath or PulseOperation.Subscribe;
+            Assert.Equal(!readOnly, PulseProtocol.RequiresAdministrator(operation));
         }
-        Assert.True(StorageProtocol.RequiresAdministrator((StorageOperation)999));
+        Assert.True(PulseProtocol.RequiresAdministrator((PulseOperation)999));
     }
 
     private sealed class TestIdentityProtector : IMachineKeyProtector
@@ -120,10 +120,10 @@ public sealed class ContractAndPrivacyTests
         public byte[] Unprotect(ReadOnlySpan<byte> ciphertext) => ciphertext.ToArray().Select(static value => (byte)(value ^ 0x27)).ToArray();
     }
 
-    private static StorageDisk TestDisk(string id) => new(id, StorageIdentityConfidence.HardwareId, 0, "Test disk",
+    private static PulseDisk TestDisk(string id) => new(id, PulseIdentityConfidence.HardwareId, 0, "Test disk",
         Metric<string>.Unavailable("test"), Metric<string>.Unavailable("test"), Metric<string>.Unavailable("test"),
-        Metric<long>.Unavailable("test"), StorageTechnology.Unknown, StorageTransport.Unknown,
-        Metric<int>.Unavailable("test"), StorageHealth.Unknown, null, Metric<int>.Unavailable("test"),
+        Metric<long>.Unavailable("test"), PulseTechnology.Unknown, PulseTransport.Unknown,
+        Metric<int>.Unavailable("test"), PulseHealth.Unknown, null, Metric<int>.Unavailable("test"),
         Metric<int>.Unavailable("test"), Metric<int>.Unavailable("test"), Metric<int>.Unavailable("test"),
         Metric<int>.Unavailable("test"), Metric<int>.Unavailable("test"), Metric<int>.Unavailable("test"),
         Metric<string>.Unavailable("test"), Metric<string>.Unavailable("test"), Metric<string>.Unavailable("test"),

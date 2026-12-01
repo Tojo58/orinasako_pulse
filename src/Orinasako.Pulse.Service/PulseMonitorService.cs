@@ -6,10 +6,10 @@ using Orinasako.Pulse.Core;
 
 namespace Orinasako.Pulse.Service;
 
-public sealed class StorageMonitorService(
+public sealed class PulseMonitorService(
     IStorageCollector collector,
-    StorageRuntimeState state,
-    ILogger<StorageMonitorService> logger) : BackgroundService
+    PulseRuntimeState state,
+    ILogger<PulseMonitorService> logger) : BackgroundService
 {
     private readonly Channel<byte> _deviceChanges = Channel.CreateBounded<byte>(new BoundedChannelOptions(1)
     {

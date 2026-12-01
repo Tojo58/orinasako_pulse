@@ -11,7 +11,7 @@ internal sealed class RemoteConnectionManager(
     RemoteConnectionVault vault,
     RemoteProtocolClient remote,
     MachineIdentityStore identity,
-    StorageRuntimeState state,
+    PulseRuntimeState state,
     IStorageCollector collector,
     ILogger<RemoteConnectionManager> logger,
     SystemRuntimeState? systemState = null)
@@ -56,7 +56,7 @@ internal sealed class RemoteConnectionManager(
         }
     }
 
-    public void QueueChange(StorageChange change)
+    public void QueueChange(PulseChange change)
     {
         foreach (var connection in vault.ReadAll())
         {
@@ -115,7 +115,7 @@ internal sealed class RemoteConnectionManager(
                     if (connection.PendingSnapshot is null)
                     {
                         var remoteSnapshot = latest is null
-                            ? new StorageSnapshot(StorageProtocol.Major, StorageProtocol.Minor,
+                            ? new PulseSnapshot(PulseProtocol.Major, PulseProtocol.Minor,
                                 telemetry?.ObservedAt ?? DateTimeOffset.UtcNow, [], [], [])
                             : RemoteTelemetrySanitizer.Snapshot(latest, connection.Info.ServerUrl, identity);
                         connection = connection with

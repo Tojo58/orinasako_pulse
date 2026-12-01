@@ -1,14 +1,14 @@
 openapi: 3.1.2
 info:
   title: Orinasako Pulse Remote Protocol
-  version: 1.0.0
+  version: 2.0.0
   description: >-
     Application-neutral HTTPS protocol for pairing Windows storage agents,
     receiving pseudonymous hardware inventory and issuing bounded read-only
     diagnostics. Enrollment administration is authenticated by the consuming
     server's own session system.
 servers:
-  - url: https://{host}/api/storage-agent/v1
+  - url: https://{host}/api/orinasako-pulse/v2
     variables:
       host:
         default: inventory.example
@@ -67,7 +67,7 @@ paths:
       x-codeSamples:
         - lang: cURL
           source: |
-            curl --fail-with-body https://inventory.example/api/storage-agent/v1/agents/enroll \
+            curl --fail-with-body https://inventory.example/api/orinasako-pulse/v2/agents/enroll \
               -H 'content-type: application/json' \
               --data '{"requestId":"8a6e81e...","enrollmentCode":"<entered securely>","agentId":"<pseudonymous id>","protocolMajor":1,"protocolMinor":0,"agentVersion":"1.0.0"}'
       requestBody:
@@ -353,7 +353,7 @@ components:
       properties:
         deliveryId: {type: string, format: uuid}
         agentId: {$ref: '#/components/schemas/AgentId'}
-        snapshot: {$ref: '#/components/schemas/StorageSnapshot'}
+        snapshot: {$ref: '#/components/schemas/PulseSnapshot'}
         system: {$ref: '#/components/schemas/SystemTelemetry'}
         storageIncluded:
           type: boolean
@@ -412,7 +412,7 @@ components:
         events:
           type: array
           maxItems: 100
-          items: {$ref: '#/components/schemas/StorageEvent'}
+          items: {$ref: '#/components/schemas/PulseEvent'}
     EventAcknowledgement:
       type: object
       additionalProperties: false
@@ -450,23 +450,23 @@ components:
         errorCode: {type: [string, 'null'], maxLength: 80}
         snapshot:
           anyOf:
-            - {$ref: '#/components/schemas/StorageSnapshot'}
+            - {$ref: '#/components/schemas/PulseSnapshot'}
             - {type: 'null'}
         disk:
           anyOf:
-            - {$ref: '#/components/schemas/StorageDisk'}
+            - {$ref: '#/components/schemas/PulseDisk'}
             - {type: 'null'}
         completedAt: {type: string, format: date-time}
       oneOf:
         - properties:
             succeeded: {const: true}
-            snapshot: {$ref: '#/components/schemas/StorageSnapshot'}
+            snapshot: {$ref: '#/components/schemas/PulseSnapshot'}
             disk: {type: 'null'}
           required: [snapshot]
         - properties:
             succeeded: {const: true}
             snapshot: {type: 'null'}
-            disk: {$ref: '#/components/schemas/StorageDisk'}
+            disk: {$ref: '#/components/schemas/PulseDisk'}
           required: [disk]
         - properties:
             succeeded: {const: false}
@@ -474,7 +474,7 @@ components:
             snapshot: {type: 'null'}
             disk: {type: 'null'}
           required: [errorCode]
-    StorageSnapshot:
+    PulseSnapshot:
       type: object
       additionalProperties: false
       required: [contractMajor, contractMinor, observedAt, disks, volumes, diagnostics]
@@ -485,16 +485,16 @@ components:
         disks:
           type: array
           maxItems: 64
-          items: {$ref: '#/components/schemas/StorageDisk'}
+          items: {$ref: '#/components/schemas/PulseDisk'}
         volumes:
           type: array
           maxItems: 512
-          items: {$ref: '#/components/schemas/StorageVolume'}
+          items: {$ref: '#/components/schemas/PulseVolume'}
         diagnostics:
           type: array
           maxItems: 512
-          items: {$ref: '#/components/schemas/StorageDiagnostic'}
-    StorageDisk:
+          items: {$ref: '#/components/schemas/PulseDiagnostic'}
+    PulseDisk:
       type: object
       additionalProperties: false
       required: [id, identityConfidence, deviceNumber, name, manufacturer, model, firmware, capacityBytes, technology, transport, rotationRateRpm, health, temperatureC, warningTemperatureC, criticalTemperatureC, wearUsedPercent, lifeRemainingPercent, availableSparePercent, availableSpareThresholdPercent, powerOnHours, powerCycleCount, startStopCycleCount, reallocatedSectors, pendingSectors, uncorrectableSectors, readErrors, writeErrors, communicationErrors, mediaErrors, errorLogEntries, dataReadBytes, dataWrittenBytes, smartSupported, smartAttributes, diagnostics, observedAt]
@@ -540,9 +540,9 @@ components:
         diagnostics:
           type: array
           maxItems: 128
-          items: {$ref: '#/components/schemas/StorageDiagnostic'}
+          items: {$ref: '#/components/schemas/PulseDiagnostic'}
         observedAt: {type: string, format: date-time}
-    StorageVolume:
+    PulseVolume:
       type: object
       additionalProperties: false
       required: [id, kind, mountPoints, capacityBytes, freeBytes, usedBytes, physicalDiskIds]
@@ -563,15 +563,15 @@ components:
           maxItems: 64
           items: {$ref: '#/components/schemas/DeviceId'}
         diagnostic: {type: [string, 'null'], maxLength: 300}
-    StorageEvent:
+    PulseEvent:
       type: object
       additionalProperties: false
       required: [eventId, agentId, change]
       properties:
         eventId: {type: string, format: uuid}
         agentId: {$ref: '#/components/schemas/AgentId'}
-        change: {$ref: '#/components/schemas/StorageChange'}
-    StorageChange:
+        change: {$ref: '#/components/schemas/PulseChange'}
+    PulseChange:
       type: object
       additionalProperties: false
       required: [kind, deviceId, occurredAt]
@@ -581,7 +581,7 @@ components:
         previousHealth: {type: [string, 'null'], enum: [healthy, degraded, critical, unavailable, unknown, null]}
         currentHealth: {type: [string, 'null'], enum: [healthy, degraded, critical, unavailable, unknown, null]}
         occurredAt: {type: string, format: date-time}
-    StorageDiagnostic:
+    PulseDiagnostic:
       type: object
       additionalProperties: false
       required: [code, message, source, observedAt]

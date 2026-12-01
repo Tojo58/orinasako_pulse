@@ -2,11 +2,11 @@ using Microsoft.Extensions.Logging;
 
 namespace Orinasako.Pulse.Service;
 
-internal sealed class StorageFileLoggerProvider : ILoggerProvider
+internal sealed class PulseFileLoggerProvider : ILoggerProvider
 {
     private const long MaximumLogBytes = 5 * 1024 * 1024;
     private readonly string _path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-        "StorageAgent", "logs", "agent.log");
+        "OrinasakoPulse", "logs", "agent.log");
     private readonly object _gate = new();
     private bool _disposed;
 
@@ -43,7 +43,7 @@ internal sealed class StorageFileLoggerProvider : ILoggerProvider
         }
     }
 
-    private sealed class FileLogger(StorageFileLoggerProvider owner, string category) : ILogger
+    private sealed class FileLogger(PulseFileLoggerProvider owner, string category) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;

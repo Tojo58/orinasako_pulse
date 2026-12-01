@@ -31,7 +31,7 @@ internal static class ServiceInstaller
     private const uint ProtectedDaclSecurityInformation = 0x80000000;
 
     public static string InstallDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Orinasako Pulse");
-    private static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "StorageAgent");
+    private static string DataDirectory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OrinasakoPulse");
 
     public static Version? InstalledVersion()
     {

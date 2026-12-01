@@ -14,4 +14,4 @@ Verify the official binary at build time with `gh attestation verify <setup.exe>
 
 ## Rename and compatibility
 
-Orinasako Pulse is the product identity from 2.0.0. The canonical public repository is `Tojo58/orinasako_pulse`. The existing wire protocol, persistent directory `StorageAgent` and DPAPI entropy are kept stable for compatibility. The Windows service becomes `OrinasakoPulse`; the installer retires the old registration after successful start. Validate migration on Windows before production.
+Orinasako Pulse est l'identité produit à partir de la 2.0.0. Le dépôt public canonique est `Tojo58/orinasako_pulse`. Le protocole local (pipe `orinasako-pulse.v2`) et le protocole distant (`/api/orinasako-pulse/v2`) passent en version majeure 2 : rupture volontaire. Le dossier de données devient `%ProgramData%\OrinasakoPulse` et l'entropie DPAPI change : les connexions enrôlées sous l'ancien nom ne sont plus relues, chaque serveur doit donc être réenrôlé. Le service devient `OrinasakoPulse` ; l'installeur retire toujours l'ancienne inscription `StorageAgent` après un démarrage réussi. Valider la migration sous Windows avant la production.
