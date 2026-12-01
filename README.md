@@ -46,6 +46,8 @@ pulse logs 100
 pulse disconnect <connection-id>
 ```
 
+La référence complète de chaque commande (arguments, sorties, droits et codes de sortie) est dans [docs/cli.md](docs/cli.md). L'API locale du service est décrite dans [docs/local-api.md](docs/local-api.md).
+
 `connect` requests administrator consent through Windows UAC when needed, then asks for the temporary one-time code without echoing it or placing it in shell history/arguments. No elevated terminal setup is required. The agent stores per-server access/refresh credentials and pending deliveries with machine-scoped Windows DPAPI. Tokens are never included in the CLI output or logs.
 
 ## Remote protocol

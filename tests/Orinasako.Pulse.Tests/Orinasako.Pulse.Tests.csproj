@@ -20,4 +20,7 @@
     <ProjectReference Include="../../src/Orinasako.Pulse.Transport/Orinasako.Pulse.Transport.csproj" />
     <ProjectReference Include="../../src/Orinasako.Pulse.Collectors/Orinasako.Pulse.Collectors.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Orinasako.Pulse.Installer/Orinasako.Pulse.Installer.csproj" />
+  </ItemGroup>
 </Project>

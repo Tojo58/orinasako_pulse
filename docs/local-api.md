@@ -127,6 +127,234 @@ Les messages d'erreur ne contiennent jamais de jetons, de codes d'enrôlement, d
 - Ne pas dépendre de l'ordre numérique des énumérations : utiliser les noms.
 - Respecter le délai : le client doit annuler sa propre attente, le service ne l'impose pas.
 
+## Exemples
+
+Les exemples proviennent de la sérialisation réelle des contrats (`PulseContractJson`). Dans une requête, un champ absent prend sa valeur par défaut (`null`, `false` ou `0`) ; seuls `contractMajor`, `contractMinor`, `requestId` et `operation` sont obligatoires. Les dates suivent ISO 8601 avec décalage.
+
+### Cadrage d'une trame
+
+La requête `status` ci-dessous fait **81 octets** en UTF-8. Le client écrit `81` en int32 little-endian (`51 00 00 00`), puis les 81 octets de JSON :
+
+```json
+{"contractMajor":2,"contractMinor":0,"requestId":"req-0001","operation":"status"}
+```
+
+### status
+
+Requête :
+
+```json
+{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0001", "operation": "status" }
+```
+
+Réponse :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0001", "ok": true, "errorCode": null, "error": null,
+  "payload": {
+    "serviceVersion": "2.2.0", "contractMajor": 2, "contractMinor": 0, "ready": true,
+    "startedAt": "2026-12-01T09:30:00+00:00", "lastInventoryAt": "2026-12-01T09:30:00+00:00", "lastError": null
+  }
+}
+```
+
+### inventory
+
+Requête : `{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0009", "operation": "inventory" }`
+
+Réponse (un disque est décrit par `PulseDisk` dans `PulseContracts.cs` ; le tableau `disks` est vide ici pour la lisibilité) :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0009", "ok": true, "errorCode": null, "error": null,
+  "payload": {
+    "contractMajor": 2, "contractMinor": 0, "observedAt": "2026-12-01T09:30:00+00:00",
+    "disks": [],
+    "volumes": [
+      {
+        "id": "vol-1", "label": "Films", "fileSystem": "NTFS", "kind": "local",
+        "mountPoints": ["D:\\"],
+        "capacityBytes": { "status": "available", "value": 2000000000000, "source": "windows-volume" },
+        "freeBytes": { "status": "available", "value": 800000000000, "source": "windows-volume" },
+        "usedBytes": { "status": "available", "value": 1200000000000, "source": "windows-volume" },
+        "physicalDiskIds": ["disk-1"],
+        "diagnostic": null
+      }
+    ],
+    "diagnostics": [
+      { "code": "smart.unsupported", "message": "No health protocol is exposed by the device driver.", "source": "smart", "observedAt": "2026-12-01T09:30:00+00:00" }
+    ]
+  }
+}
+```
+
+Une métrique (`Metric`) a toujours la forme `{ status, source, value, detail }`. Si `status` vaut `available`, `value` est renseigné ; sinon `value` est `null` et `detail` explique pourquoi :
+
+```json
+{ "status": "unavailable", "value": null, "source": "windows-volume", "detail": "Volume non lisible sans droits suffisants." }
+```
+
+### resolvePath
+
+Requête : `{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0008", "operation": "resolvePath", "path": "D:\\Films" }`
+
+Réponse :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0008", "ok": true, "errorCode": null, "error": null,
+  "payload": { "requestedPath": "D:\\Films", "isNetwork": false, "physicalDiskIds": ["disk-1"], "volumeIds": ["vol-1"], "diagnostic": null }
+}
+```
+
+### diagnostics
+
+Requête : `{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0007", "operation": "diagnostics", "deviceId": "disk-1" }`
+
+En cas de succès, la charge est un `PulseDisk` complet. Si le disque n'est pas dans l'inventaire le plus récent :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0007", "ok": false,
+  "errorCode": "device.not_found", "error": "The requested device is not in the latest inventory.", "payload": null
+}
+```
+
+### subscribe
+
+Requête : `{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0002", "operation": "subscribe", "waitSeconds": 30 }`
+
+Réponse sans événement pendant le délai : `ok` vaut `true` et `payload` est `null`. Ce n'est pas une erreur, il faut relancer une demande.
+
+```json
+{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0002", "ok": true, "errorCode": null, "error": null, "payload": null }
+```
+
+Réponse avec un événement :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0002", "ok": true, "errorCode": null, "error": null,
+  "payload": { "kind": "healthChanged", "deviceId": "disk-1", "previousHealth": "healthy", "currentHealth": "degraded", "occurredAt": "2026-12-01T09:30:00+00:00" }
+}
+```
+
+### refresh
+
+Requête : `{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0010", "operation": "refresh", "force": true }`
+
+Réponse : un `PulseSnapshot`, identique au format de `inventory`. Opération réservée aux administrateurs élevés.
+
+### directories
+
+Requête : `{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0003", "operation": "directories", "path": "D:\\Films" }`
+
+Réponse :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0003", "ok": true, "errorCode": null, "error": null,
+  "payload": ["D:\\Films\\Action", "D:\\Films\\Docs"]
+}
+```
+
+### fileWatchConfigure
+
+Requête :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0004", "operation": "fileWatchConfigure",
+  "fileWatch": { "consumer": "orinasako.media.catalogues", "roots": ["D:\\Films", "E:\\Archives"] }
+}
+```
+
+Réponse : `"payload": true`.
+
+### fileWatchStatus
+
+Requête : `{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0010", "operation": "fileWatchStatus", "fileWatch": { "consumer": "orinasako.media.catalogues" } }`
+
+Réponse :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0010", "ok": true, "errorCode": null, "error": null,
+  "payload": [
+    { "root": "D:\\Films", "revision": 12, "complete": true, "observedAt": "2026-12-01T09:30:00+00:00", "cursor": 340, "offline": false }
+  ]
+}
+```
+
+### fileInventoryPage
+
+Requête :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0005", "operation": "fileInventoryPage",
+  "fileWatch": { "consumer": "orinasako.media.catalogues", "root": "D:\\Films", "revision": 12, "offset": 0 }
+}
+```
+
+Réponse. Si `nextOffset` vaut `null`, c'est la dernière page ; sinon, relancer avec `offset` égal à cette valeur :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0005", "ok": true, "errorCode": null, "error": null,
+  "payload": {
+    "status": { "root": "D:\\Films", "revision": 12, "complete": true, "observedAt": "2026-12-01T09:30:00+00:00", "cursor": 340, "offline": false },
+    "entries": [
+      { "path": "D:\\Films\\film.mkv", "directory": false, "sizeBytes": 4123456789, "modifiedAt": "2026-12-01T09:30:00+00:00", "identity": null, "journalReference": null }
+    ],
+    "nextOffset": null
+  }
+}
+```
+
+### fileChanges
+
+Requête : `{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0006", "operation": "fileChanges", "fileWatch": { "consumer": "orinasako.media.catalogues", "root": "D:\\Films", "cursor": 340 } }`
+
+Réponse. Si `resetRequired` vaut `true`, le curseur n'est plus valable : le client doit relancer un inventaire complet.
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0006", "ok": true, "errorCode": null, "error": null,
+  "payload": {
+    "cursor": 341, "resetRequired": false,
+    "changes": [
+      { "sequence": 341, "kind": "created", "path": "D:\\Films\\film.mkv", "oldPath": null, "observedAt": "2026-12-01T09:30:00+00:00", "source": "reconciliation" }
+    ]
+  }
+}
+```
+
+### Exemples d'erreurs
+
+Toutes les réponses d'erreur ont la même forme : `ok: false`, un `errorCode` stable, un `error` lisible et `payload: null`.
+
+```json
+{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0003", "ok": false, "errorCode": "session.unavailable", "error": "No active Windows user session can list directories.", "payload": null }
+```
+
+```json
+{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0004", "ok": false, "errorCode": "access.administrator_required", "error": "Run this Orinasako Pulse command from an elevated Administrator session.", "payload": null }
+```
+
+```json
+{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0001", "ok": false, "errorCode": "protocol.incompatible_major", "error": "Client protocol major 1 is not supported; service protocol is 2.", "payload": null }
+```
+
+```json
+{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0001", "ok": false, "errorCode": "inventory.not_ready", "error": "The first storage inventory has not completed yet.", "payload": null }
+```
+
+```json
+{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0007", "ok": false, "errorCode": "request.invalid_argument", "error": "A device id is required.", "payload": null }
+```
+
 ## Compatibilité
 
 - Cette spec décrit la version **2**. Le pipe `storage-health-agent.v1` et le chemin distant `/api/storage-agent/v1` de la version 1 ne sont plus servis.

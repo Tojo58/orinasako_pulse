@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.Principal;
+using Microsoft.Win32;
 
 namespace Orinasako.Pulse.Installer;
 
@@ -85,6 +87,7 @@ internal static class ServiceInstaller
         throw new TimeoutException("Orinasako Pulse did not reach the running state.");
     }
 
+    [SupportedOSPlatform("windows")]
     public static void InstallOrUpdate(string source)
     {
         var sourceDirectory = Path.GetFullPath(source);
@@ -100,6 +103,7 @@ internal static class ServiceInstaller
         {
             StopIfInstalled();
             CopyFiles(sourceDirectory, InstallDirectory);
+            AddInstallDirectoryToMachinePath();
             ConfigureService();
             StartIfInstalled();
             WaitUntilRunning();
@@ -121,6 +125,7 @@ internal static class ServiceInstaller
         }
     }
 
+    [SupportedOSPlatform("windows")]
     public static void Uninstall(bool removeData)
     {
         StopIfInstalled();
@@ -136,9 +141,46 @@ internal static class ServiceInstaller
                 }
             }
         }
+        RemoveInstallDirectoryFromMachinePath();
         if (Directory.Exists(InstallDirectory)) Directory.Delete(InstallDirectory, recursive: true);
         if (removeData && Directory.Exists(DataDirectory)) Directory.Delete(DataDirectory, recursive: true);
     }
+
+    private const string MachineEnvironmentKey = @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+
+    /// <summary>Puts the install folder on the machine PATH so that `pulse` works from any new terminal.</summary>
+    [SupportedOSPlatform("windows")]
+    private static void AddInstallDirectoryToMachinePath() => UpdateMachinePath(directory => AddPathEntry(directory, InstallDirectory));
+
+    /// <summary>Removes only the install folder from the machine PATH, keeping every other entry.</summary>
+    [SupportedOSPlatform("windows")]
+    private static void RemoveInstallDirectoryFromMachinePath() => UpdateMachinePath(directory => RemovePathEntry(directory, InstallDirectory));
+
+    [SupportedOSPlatform("windows")]
+    private static void UpdateMachinePath(Func<string, string> change)
+    {
+        // Read the raw value so that entries such as %SystemRoot% are preserved instead of being expanded.
+        using var key = Registry.LocalMachine.OpenSubKey(MachineEnvironmentKey, writable: true)
+            ?? throw new InvalidOperationException("Le PATH machine n'est pas accessible.");
+        var current = key.GetValue("Path", string.Empty, RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? string.Empty;
+        var updated = change(current);
+        if (updated != current) key.SetValue("Path", updated, RegistryValueKind.ExpandString);
+    }
+
+    /// <summary>Appends the directory to a PATH value unless an equal entry is already present (case-insensitive).</summary>
+    internal static string AddPathEntry(string path, string directory)
+    {
+        var entries = path.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        if (entries.Any(entry => SamePathEntry(entry, directory))) return path;
+        return entries.Length == 0 ? directory : path.TrimEnd(';') + ";" + directory;
+    }
+
+    /// <summary>Removes every entry equal to the directory, leaving the other entries in their original order.</summary>
+    internal static string RemovePathEntry(string path, string directory) =>
+        string.Join(';', path.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(entry => !SamePathEntry(entry, directory)));
+
+    private static bool SamePathEntry(string entry, string directory) =>
+        string.Equals(entry.Trim().TrimEnd('\\'), directory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
     private static void CopyFiles(string source, string destination)
     {

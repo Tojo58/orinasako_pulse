@@ -6,4 +6,7 @@
     <PackageId>Orinasako.Pulse.Installer</PackageId>
     <Description>Install, update, and uninstall the Orinasako Pulse Windows service.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Orinasako.Pulse.Tests" />
+  </ItemGroup>
 </Project>
