@@ -75,14 +75,13 @@ internal sealed class NamedPipeServer(
                 catch (Exception error) when (error is not (IOException or JsonException or InvalidDataException or OperationCanceledException)
                                               && !serviceToken.IsCancellationRequested)
                 {
-                    // Never close silently: the client receives an explicit error that names the failure.
+
                     logger.LogWarning("Named pipe request failed ({Type}, 0x{HResult:X8}).", error.GetType().Name, error.HResult);
                     await TryWriteInternalErrorAsync(pipe, error, serviceToken);
                 }
-                // Keep the handle alive briefly while the client consumes the response.
+
                 using var drain = CancellationTokenSource.CreateLinkedTokenSource(serviceToken);
                 drain.CancelAfter(TimeSpan.FromSeconds(2));
-                // Any result (a byte or end of stream) means the client has finished; end of stream is not thrown as an exception.
                 try { _ = await pipe.ReadAsync(new byte[1], drain.Token); }
                 catch (OperationCanceledException) when (!serviceToken.IsCancellationRequested) { }
             }
@@ -247,7 +246,8 @@ internal sealed class NamedPipeServer(
     [DllImport("advapi32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)] private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
     [DllImport("advapi32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetTokenInformation(IntPtr tokenHandle, int informationClass,
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(IntPtr tokenHandle, int informationClass,
         out int information, int informationLength, out int returnLength);
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseHandle(IntPtr handle);
@@ -256,8 +256,6 @@ internal sealed class NamedPipeServer(
     private const uint TokenQuery = 0x0008;
     private const int TokenElevationInformation = 20;
 
-    /// <summary>Administrator operations require an elevated client process. The check reads the client's token
-    /// directly instead of impersonating the pipe client, which fails for some clients and breaks the pipe.</summary>
     [SupportedOSPlatform("windows")]
     private bool CanRunAdministratorOperation(NamedPipeServerStream pipe)
     {
@@ -271,7 +269,6 @@ internal sealed class NamedPipeServer(
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            // Fail closed on any unexpected error, and record its type for diagnosis.
             logger.LogWarning("Named pipe administrator authorization failed closed ({Type}, 0x{HResult:X8}).",
                 error.GetType().Name, error.HResult);
             return false;
@@ -304,7 +301,8 @@ internal sealed class NamedPipeServer(
     [DllImport("kernel32.dll")]
     private static extern uint WTSGetActiveConsoleSessionId();
     [DllImport("wtsapi32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool WTSQuerySessionInformation(IntPtr server, uint sessionId,
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WTSQuerySessionInformation(IntPtr server, uint sessionId,
         int infoClass, out IntPtr buffer, out uint bytesReturned);
     [DllImport("wtsapi32.dll")]
     private static extern void WTSFreeMemory(IntPtr memory);
@@ -314,8 +312,6 @@ internal sealed class NamedPipeServer(
     private const int WtsDomainName = 7;
     private const uint TokenDuplicate = 0x0002;
 
-    /// <summary>Administrator operations are allowed to administrators, and to the account of the active session for
-    /// operations that declare it. A failure while checking the session account is refused and logged.</summary>
     [SupportedOSPlatform("windows")]
     private bool AuthorizedForAdministrativeOperation(NamedPipeServerStream pipe, PulseOperation operation)
     {
@@ -329,13 +325,10 @@ internal sealed class NamedPipeServer(
         }
         return CanRunAdministratorOperation(pipe);
     }
-
-    /// <summary>True only when both SIDs are known and equal. An unknown caller, or no active session, is refused.</summary>
     internal static bool SameUser(string? callerSid, string? sessionSid) =>
         !string.IsNullOrEmpty(callerSid) && !string.IsNullOrEmpty(sessionSid) &&
         string.Equals(callerSid, sessionSid, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The SID of the account that owns the connected client process, read from its token.</summary>
     [SupportedOSPlatform("windows")]
     private static string? ClientUserSid(NamedPipeServerStream pipe)
     {
@@ -355,7 +348,6 @@ internal sealed class NamedPipeServer(
         finally { CloseHandle(process); }
     }
 
-    /// <summary>The SID of the account signed in at the active console session, or null when none is active.</summary>
     [SupportedOSPlatform("windows")]
     private static string? ActiveSessionUserSid()
     {
@@ -443,7 +435,6 @@ internal sealed class NamedPipeServer(
         return payload;
     }
 
-    /// <summary>Encodes a response body. A response over the frame limit becomes an explicit error, never a silent close.</summary>
     internal static byte[] ResponsePayload(PulseResponse response)
     {
         var payload = JsonSerializer.SerializeToUtf8Bytes(response, PulseContractJson.Options);
@@ -473,7 +464,8 @@ internal sealed class NamedPipeServer(
     private static extern SafePipeHandle CreateNamedPipe(string name, uint openMode, uint pipeMode, int maxInstances,
         int outBufferSize, int inBufferSize, uint defaultTimeout, ref NativeSecurityAttributes securityAttributes);
     [DllImport("advapi32.dll", EntryPoint = "ConvertStringSecurityDescriptorToSecurityDescriptorW", CharSet = CharSet.Unicode, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(
         string sddl, uint revision, out IntPtr descriptor, out uint size);
     [DllImport("kernel32.dll")] private static extern IntPtr LocalFree(IntPtr memory);
 }
