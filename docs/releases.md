@@ -1,6 +1,6 @@
 # Public releases and code signing
 
-The canonical version is Directory.Build.props. A push of a matching vX.Y.Z tag, an explicit release/vX.Y.Z branch, or a manual publication run from dev builds and tests the standalone Windows package. Do not reuse a version after publication; a signed replacement requires a new version. CI publishes the installer, ZIP, release metadata and SHA256SUMS, with GitHub build attestations. Releases can be downloaded without an account. Unsigned versions are explicitly identified as unsigned.
+The canonical version is Directory.Build.props. A push of a matching vX.Y.Z tag, an explicit release/vX.Y.Z branch, or a manual publication run from dev publishes a development pre-release tagged `vX.Y.Z-dev.<run number>`; development pre-releases are never marked latest. Do not reuse a version after publication; a signed replacement requires a new version. CI publishes the installer, ZIP, release metadata and SHA256SUMS, with GitHub build attestations. Releases can be downloaded without an account. Unsigned versions are explicitly identified as unsigned.
 
 ## Authenticode signing (optional until approved)
 
