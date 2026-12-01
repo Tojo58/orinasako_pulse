@@ -181,6 +181,7 @@ internal sealed class NamedPipeServer(
                     await remoteConnections.SynchronizeAsync(token)),
                 PulseOperation.Logs => PulseContractJson.Success(request.RequestId,
                     fileLogger.ReadLast(request.LogLines ?? 50)),
+                PulseOperation.Directories => await DirectoriesAsync(request, token),
                 _ => PulseContractJson.Failure(request.RequestId, "request.unsupported_operation", "Operation is not supported.")
             };
         }
@@ -254,6 +255,17 @@ internal sealed class NamedPipeServer(
         return disk is null
             ? PulseContractJson.Failure(request.RequestId, "device.not_found", "The requested device is not in the latest inventory.")
             : PulseContractJson.Success(request.RequestId, disk);
+    }
+
+    private async Task<PulseResponse> DirectoriesAsync(PulseRequest request, CancellationToken token)
+    {
+        string root;
+        try { root = FileSystemInventory.Normalize(request.Path ?? ""); }
+        catch (ArgumentException) { throw new InvalidDataException("A valid directory path is required."); }
+        var directories = await DirectoryListWorker.ScanAsync(root, token);
+        return directories is null
+            ? PulseContractJson.Failure(request.RequestId, "session.unavailable", "No active Windows user session can list directories.")
+            : PulseContractJson.Success(request.RequestId, directories);
     }
 
     private PulseResponse ResolvePath(PulseRequest request)

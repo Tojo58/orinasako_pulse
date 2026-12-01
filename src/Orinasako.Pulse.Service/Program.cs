@@ -20,6 +20,19 @@ if (args.Length == 3 && args[0] == "--filesystem-inventory")
     return;
 }
 
+if (args.Length == 3 && args[0] == "--directory-list")
+{
+    try
+    {
+        var result = FileSystemInventory.Directories(args[1]);
+        await using var output = new FileStream(args[2], FileMode.Truncate, FileAccess.Write, FileShare.None);
+        await JsonSerializer.SerializeAsync(output, result, PulseContractJson.Options);
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+    { Environment.ExitCode = 1; }
+    return;
+}
+
 var builder = Host.CreateApplicationBuilder(args);
 var fileLogger = new PulseFileLoggerProvider();
 builder.Logging.AddProvider(fileLogger);

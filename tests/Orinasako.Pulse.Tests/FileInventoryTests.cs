@@ -68,6 +68,22 @@ public sealed class FileInventoryTests
     }
 
     [Fact]
+    public void DirectoryListingReturnsOnlyDirectChildrenSortedAndRequiresAdministrator()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pulse-dirs-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "b"));
+            Directory.CreateDirectory(Path.Combine(root, "A", "deep"));
+            File.WriteAllText(Path.Combine(root, "file.txt"), "x");
+            var names = FileSystemInventory.Directories(root).Select(path => Path.GetFileName(path) ?? string.Empty).ToArray();
+            Assert.Equal(new[] { "A", "b" }, names);
+            Assert.True(PulseProtocol.RequiresAdministrator(PulseOperation.Directories));
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
     public void FilesystemIpcIsAdministrativeAndNotRemote()
     {
         Assert.True(PulseProtocol.RequiresAdministrator(PulseOperation.FileWatchConfigure));
