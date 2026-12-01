@@ -38,7 +38,7 @@ if (args.Length == 2 && args[0] == "--network-volumes")
     try
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        var reads = NetworkVolumeProbe.ReadMappedDrives();
+        var reads = await NetworkVolumeProbe.ReadMappedDrivesAsync(TimeSpan.FromSeconds(5));
         await using var output = new FileStream(args[1], FileMode.Truncate, FileAccess.Write, FileShare.None);
         await JsonSerializer.SerializeAsync(output, reads, PulseContractJson.Options);
     }

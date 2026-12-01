@@ -65,17 +65,26 @@ internal static class NetworkVolumeProbe
     [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
     private static extern int WNetGetConnectionW(string localName, StringBuilder remoteName, ref int length);
 
-    public static IReadOnlyList<NetworkDriveRead> ReadMappedDrives()
+    public static async Task<IReadOnlyList<NetworkDriveRead>> ReadMappedDrivesAsync(TimeSpan perDrive)
     {
-        var reads = new List<NetworkDriveRead>();
-        foreach (var drive in DriveInfo.GetDrives().Where(static drive => drive.DriveType == DriveType.Network))
+        var drives = DriveInfo.GetDrives().Where(static drive => drive.DriveType == DriveType.Network)
+            .Select(static drive => (Root: drive.Name, Remote: ReadRemoteName(drive.Name.TrimEnd('\\'))))
+            .Where(static drive => drive.Remote is not null)
+            .ToArray();
+        // An unreachable share can block GetDiskFreeSpaceEx for minutes. Each drive gets its own budget: a drive that
+        // does not answer is reported without capacity instead of making the whole scan time out.
+        return await Task.WhenAll(drives.Select(async drive =>
         {
-            var remote = ReadRemoteName(drive.Name.TrimEnd('\\'));
-            if (remote is null) continue;
-            var ok = GetDiskFreeSpaceEx(drive.Name, out var free, out var total, out _);
-            reads.Add(new NetworkDriveRead(drive.Name, remote, ok ? total : null, ok ? free : null));
-        }
-        return reads;
+            var capacity = Task.Run(() => GetDiskFreeSpaceEx(drive.Root, out var free, out var total, out _)
+                ? (Total: (ulong?)total, Free: (ulong?)free)
+                : (Total: null, Free: null));
+            try
+            {
+                var value = await capacity.WaitAsync(perDrive);
+                return new NetworkDriveRead(drive.Root, drive.Remote!, value.Total, value.Free);
+            }
+            catch (TimeoutException) { return new NetworkDriveRead(drive.Root, drive.Remote!, null, null); }
+        }));
     }
 
     private static string? ReadRemoteName(string localName)
