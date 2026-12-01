@@ -14,8 +14,6 @@ public static class PulseProtocol
         (PulseOperation.Status or PulseOperation.Inventory or PulseOperation.Diagnostics or
          PulseOperation.ResolvePath or PulseOperation.Subscribe);
 
-    /// <summary>Operations that do not need administrator rights when the caller is the account signed in at the active
-    /// console session. They run with that account's own rights; any other caller still needs administrator rights.</summary>
     public static bool AllowsActiveSessionUser(PulseOperation operation) => operation is PulseOperation.Directories;
 }
 
@@ -37,7 +35,6 @@ public sealed record Metric<T>(MetricStatus Status, T? Value, string Source, str
     public static Metric<T> Error(string source, string detail) => new(MetricStatus.Error, default, source, detail);
 }
 
-/// <summary>Hardware serials are deliberately absent from every transportable contract.</summary>
 public sealed record PulseDisk(
     string Id,
     PulseIdentityConfidence IdentityConfidence,
@@ -101,7 +98,8 @@ public sealed record PulseVolume(
     Metric<long> UsedBytes,
     IReadOnlyList<string> PhysicalDiskIds,
     string? Diagnostic,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LocalMountFingerprint = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LocalMountFingerprint = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RemoteName = null);
 
 public sealed record PulseSnapshot(
     int ContractMajor,
@@ -161,7 +159,6 @@ public sealed record PulseControlResult(bool Completed, string? Message = null);
 public enum RemoteConnectionState { Connected, ReauthorizationRequired, RevocationPending }
 public enum RemoteCommandKind { RefreshInventory, ReadDiskDiagnostics }
 
-/// <summary>Local-only connection metadata; access and refresh tokens are never included.</summary>
 public sealed record RemoteConnectionInfo(
     string ConnectionId,
     string ServerUrl,

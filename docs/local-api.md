@@ -189,6 +189,8 @@ Réponse (un disque est décrit par `PulseDisk` dans `PulseContracts.cs` ; le ta
 }
 ```
 
+Un volume `kind: "network"` (lecteur réseau mappé) porte en plus `remoteName`, le chemin UNC du partage (par exemple `\\nas\films`). Les lecteurs mappés n'existent que dans la session de l'utilisateur ; le service lit donc leur capacité par un processus lancé dans cette session. `remoteName` n'est jamais envoyé à un serveur distant.
+
 Une métrique (`Metric`) a toujours la forme `{ status, source, value, detail }`. Si `status` vaut `available`, `value` est renseigné ; sinon `value` est `null` et `detail` explique pourquoi :
 
 ```json

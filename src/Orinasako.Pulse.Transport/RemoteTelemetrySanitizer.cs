@@ -21,6 +21,7 @@ internal static class RemoteTelemetrySanitizer
             Label = null,
             MountPoints = [],
             LocalMountFingerprint = null,
+            RemoteName = null,
             PhysicalDiskIds = volume.PhysicalDiskIds
                 .Where(diskIds.ContainsKey)
                 .Select(diskId => diskIds[diskId])

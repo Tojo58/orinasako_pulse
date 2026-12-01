@@ -105,7 +105,7 @@ public sealed class PulseSnapshotStore(ISecretProtector protector, string? path 
     }
 }
 
-public sealed class PulseRuntimeState(PulseSnapshotStore store, PulseChangeHub changes)
+public sealed class PulseRuntimeState(PulseSnapshotStore store, PulseChangeHub changes, NetworkVolumeScanner networkVolumes)
 {
     private readonly SemaphoreSlim _refreshGate = new(1, 1);
     private PulseSnapshot? _snapshot;
@@ -133,7 +133,8 @@ public sealed class PulseRuntimeState(PulseSnapshotStore store, PulseChangeHub c
             if (!force && Snapshot is { } cached && DateTimeOffset.UtcNow - _lastRefreshAt < TimeSpan.FromMinutes(5)) return cached;
             if (force && Snapshot is { } fresh && DateTimeOffset.UtcNow - _lastRefreshAt < TimeSpan.FromSeconds(10)) return fresh;
             var previous = Snapshot;
-            var next = await collector.CollectAsync(token);
+            var collected = await collector.CollectAsync(token);
+            var next = collected with { Volumes = NetworkVolumes.Merge(collected.Volumes, await networkVolumes.ScanAsync(token)) };
             await store.WriteAsync(next, token);
             Volatile.Write(ref _snapshot, next);
             Volatile.Write(ref _lastError, null);

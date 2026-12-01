@@ -66,13 +66,15 @@ public sealed class ContractAndPrivacyTests
             [disk],
             [new PulseVolume("local-volume-id", "private-label", "NTFS", PulseVolumeKind.Local,
                 [@"C:\Users\Person\Mount"], Metric<long>.Available(1024, "test"),
-                Metric<long>.Available(512, "test"), Metric<long>.Available(512, "test"), [disk.Id], null, "local-only-mount-fingerprint")], []);
+                Metric<long>.Available(512, "test"), Metric<long>.Available(512, "test"), [disk.Id], null, "local-only-mount-fingerprint", @"\\private-nas\family")], []);
 
         var remote = RemoteTelemetrySanitizer.Snapshot(snapshot, "https://one.example", identity);
         var json = JsonSerializer.Serialize(remote, PulseContractJson.Options);
         Assert.Empty(Assert.Single(remote.Volumes).MountPoints);
         Assert.Null(Assert.Single(remote.Volumes).Label);
         Assert.Null(Assert.Single(remote.Volumes).LocalMountFingerprint);
+        Assert.Null(Assert.Single(remote.Volumes).RemoteName);
+        Assert.DoesNotContain("private-nas", json, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(PulseTransport.Other, Assert.Single(remote.Disks).Transport);
         Assert.DoesNotContain("local-only-mount-fingerprint", json, StringComparison.Ordinal);
         Assert.NotEqual(disk.Id, Assert.Single(remote.Disks).Id);

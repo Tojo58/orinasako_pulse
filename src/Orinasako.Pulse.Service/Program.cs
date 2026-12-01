@@ -33,6 +33,21 @@ if (args.Length == 3 && args[0] == "--directory-list")
     return;
 }
 
+if (args.Length == 2 && args[0] == "--network-volumes")
+{
+    try
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        var reads = NetworkVolumeProbe.ReadMappedDrives();
+        await using var output = new FileStream(args[1], FileMode.Truncate, FileAccess.Write, FileShare.None);
+        await JsonSerializer.SerializeAsync(output, reads, PulseContractJson.Options);
+    }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
+        or InvalidOperationException or PlatformNotSupportedException or System.ComponentModel.Win32Exception)
+    { Environment.ExitCode = 1; }
+    return;
+}
+
 var builder = Host.CreateApplicationBuilder(args);
 var fileLogger = new PulseFileLoggerProvider();
 builder.Logging.AddProvider(fileLogger);
@@ -42,6 +57,7 @@ builder.Services.AddSingleton<MachineIdentityStore>();
 builder.Services.AddSingleton<IStorageCollector, WindowsDiskCollector>();
 builder.Services.AddSingleton<PulseSnapshotStore>();
 builder.Services.AddSingleton<PulseChangeHub>();
+builder.Services.AddSingleton<NetworkVolumeScanner>();
 builder.Services.AddSingleton<PulseRuntimeState>();
 builder.Services.AddSingleton<SystemRuntimeState>();
 builder.Services.AddHostedService<SystemMonitorService>();
@@ -54,7 +70,8 @@ builder.Services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler
     AllowAutoRedirect = false,
     AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate,
     MaxResponseHeadersLength = 32
-}) { Timeout = Timeout.InfiniteTimeSpan });
+})
+{ Timeout = Timeout.InfiniteTimeSpan });
 builder.Services.AddSingleton<RemoteProtocolClient>();
 builder.Services.AddSingleton<RemoteConnectionManager>();
 builder.Services.AddHostedService<PulseMonitorService>();
