@@ -314,10 +314,18 @@ internal sealed class NamedPipeServer(
         return payload;
     }
 
-    private static async Task WriteFrameAsync(Stream stream, PulseResponse response, CancellationToken token)
+    /// <summary>Encodes a response body. A response over the frame limit becomes an explicit error, never a silent close.</summary>
+    internal static byte[] ResponsePayload(PulseResponse response)
     {
         var payload = JsonSerializer.SerializeToUtf8Bytes(response, PulseContractJson.Options);
-        if (payload.Length > PulseProtocol.MaxFrameBytes) throw new InvalidDataException("IPC response exceeds the allowed frame size.");
+        if (payload.Length <= PulseProtocol.MaxFrameBytes) return payload;
+        return JsonSerializer.SerializeToUtf8Bytes(PulseContractJson.Failure(response.RequestId, "response.too_large",
+            "The response exceeds the local frame limit; request fewer lines or a smaller page."), PulseContractJson.Options);
+    }
+
+    private static async Task WriteFrameAsync(Stream stream, PulseResponse response, CancellationToken token)
+    {
+        var payload = ResponsePayload(response);
         var length = BitConverter.GetBytes(payload.Length);
         await stream.WriteAsync(length, token);
         await stream.WriteAsync(payload, token);

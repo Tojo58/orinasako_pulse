@@ -101,6 +101,16 @@ public sealed class OrinasakoPulseClient(TimeSpan? defaultTimeout = null)
         return result ?? throw new OrinasakoPulseException("response.empty_payload", "The Orinasako Pulse returned an empty response.");
     }
 
+    // A closed pipe before a complete frame is reported by name, not as a raw end-of-stream exception.
+    private static async Task ReadResponseAsync(Stream stream, byte[] buffer, CancellationToken token)
+    {
+        try { await stream.ReadExactlyAsync(buffer, token); }
+        catch (EndOfStreamException)
+        {
+            throw new OrinasakoPulseException("service.connection_closed", "Orinasako Pulse closed the connection without a response.");
+        }
+    }
+
     private async Task<T?> SendNullableAsync<T>(PulseOperation operation, string? deviceId = null, string? path = null,
         bool force = false, int? waitSeconds = null, TimeSpan? timeout = null, CancellationToken token = default,
         string? serverUrl = null, string? enrollmentCode = null, string? connectionId = null, int? logLines = null, IReadOnlyList<SystemCategory>? systemCategories = null, bool? allowStorage = null, FileWatchRequest? fileWatch = null)
@@ -131,11 +141,11 @@ public sealed class OrinasakoPulseClient(TimeSpan? defaultTimeout = null)
         finally { CryptographicOperations.ZeroMemory(bytes); }
 
         var lengthBytes = new byte[4];
-        await pipe.ReadExactlyAsync(lengthBytes, budget.Token);
+        await ReadResponseAsync(pipe, lengthBytes, budget.Token);
         var length = BinaryPrimitives.ReadInt32LittleEndian(lengthBytes);
         if (length is <= 0 or > PulseProtocol.MaxFrameBytes) throw new InvalidDataException("Service response frame size is invalid.");
         var responseBytes = new byte[length];
-        await pipe.ReadExactlyAsync(responseBytes, budget.Token);
+        await ReadResponseAsync(pipe, responseBytes, budget.Token);
         var response = JsonSerializer.Deserialize<PulseResponse>(responseBytes, PulseContractJson.Options)
             ?? throw new InvalidDataException("Service response JSON is invalid.");
         if (response.ContractMajor != PulseProtocol.Major)

@@ -19,8 +19,28 @@ internal sealed class PulseFileLoggerProvider : ILoggerProvider
         lock (_gate)
         {
             if (!File.Exists(_path)) return [];
-            return File.ReadLines(_path).TakeLast(count).Select(static line => line.Length <= 4000 ? line : line[..4000]).ToArray();
+            return SelectLines(File.ReadLines(_path), count, MaximumReturnedBytes);
         }
+    }
+
+    // JSON escaping can expand non-ASCII text up to six times, so the raw budget stays well under the IPC frame limit.
+    private const int MaximumReturnedBytes = 128 * 1024;
+    private const int MaximumLineCharacters = 1000;
+
+    /// <summary>Keeps the last <paramref name="count"/> lines, each truncated, within a raw byte budget.</summary>
+    internal static IReadOnlyList<string> SelectLines(IEnumerable<string> lines, int count, int maximumBytes)
+    {
+        var last = lines.TakeLast(count).Select(static line => line.Length <= MaximumLineCharacters ? line : line[..MaximumLineCharacters]).ToList();
+        var kept = new List<string>();
+        var used = 0;
+        for (var index = last.Count - 1; index >= 0; index--)
+        {
+            used += System.Text.Encoding.UTF8.GetByteCount(last[index]);
+            if (used > maximumBytes) break;
+            kept.Add(last[index]);
+        }
+        kept.Reverse();
+        return kept;
     }
 
     private void Write(string category, LogLevel level, EventId eventId, string message, Exception? exception)
