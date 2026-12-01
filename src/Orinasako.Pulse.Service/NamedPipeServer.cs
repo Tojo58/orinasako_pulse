@@ -240,22 +240,35 @@ internal sealed class NamedPipeServer(
             "The local connection was disabled. Remote revocation is retried automatically if the server is offline."));
     }
 
-    [SupportedOSPlatform("windows")]
-    private static bool IsAdministrator(NamedPipeServerStream pipe)
-    {
-        var isAdministrator = false;
-        pipe.RunAsClient(() =>
-        {
-            using var identity = WindowsIdentity.GetCurrent();
-            isAdministrator = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
-        });
-        return isAdministrator;
-    }
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetNamedPipeClientProcessId(IntPtr pipe, out uint clientProcessId);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint desiredAccess, [MarshalAs(UnmanagedType.Bool)] bool inheritHandle, uint processId);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool GetTokenInformation(IntPtr tokenHandle, int informationClass,
+        out int information, int informationLength, out int returnLength);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseHandle(IntPtr handle);
 
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const uint TokenQuery = 0x0008;
+    private const int TokenElevationInformation = 20;
+
+    /// <summary>Administrator operations require an elevated client process. The check reads the client's token
+    /// directly instead of impersonating the pipe client, which fails for some clients and breaks the pipe.</summary>
     [SupportedOSPlatform("windows")]
     private bool CanRunAdministratorOperation(NamedPipeServerStream pipe)
     {
-        try { return IsAdministrator(pipe); }
+        try
+        {
+            var elevation = ClientProcessElevation(pipe);
+            if (elevation.Elevated) return true;
+            logger.LogWarning("Named pipe administrator authorization refused (client process {ProcessId}: {Detail}).",
+                elevation.ProcessId, elevation.Detail);
+            return false;
+        }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             // Fail closed on any unexpected error, and record its type for diagnosis.
@@ -263,6 +276,29 @@ internal sealed class NamedPipeServer(
                 error.GetType().Name, error.HResult);
             return false;
         }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static (bool Elevated, uint ProcessId, string Detail) ClientProcessElevation(NamedPipeServerStream pipe)
+    {
+        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var processId))
+            return (false, 0, $"client process unknown (0x{Marshal.GetLastWin32Error():X8})");
+        var process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero)
+            return (false, processId, $"process not readable (0x{Marshal.GetLastWin32Error():X8})");
+        try
+        {
+            if (!OpenProcessToken(process, TokenQuery, out var token))
+                return (false, processId, $"token not readable (0x{Marshal.GetLastWin32Error():X8})");
+            try
+            {
+                if (!GetTokenInformation(token, TokenElevationInformation, out var elevated, sizeof(int), out _))
+                    return (false, processId, $"elevation not readable (0x{Marshal.GetLastWin32Error():X8})");
+                return (elevated != 0, processId, elevated != 0 ? "elevated" : "not elevated");
+            }
+            finally { CloseHandle(token); }
+        }
+        finally { CloseHandle(process); }
     }
 
     private PulseResponse Diagnostics(PulseRequest request)
