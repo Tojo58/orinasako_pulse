@@ -71,7 +71,14 @@ internal sealed class NamedPipeServer(
         {
             await using (pipe)
             {
-                await HandleAsync(pipe, serviceToken);
+                try { await HandleAsync(pipe, serviceToken); }
+                catch (Exception error) when (error is not (IOException or JsonException or InvalidDataException or OperationCanceledException)
+                                              && !serviceToken.IsCancellationRequested)
+                {
+                    // Never close silently: the client receives an explicit error that names the failure.
+                    logger.LogWarning("Named pipe request failed ({Type}, 0x{HResult:X8}).", error.GetType().Name, error.HResult);
+                    await TryWriteInternalErrorAsync(pipe, error, serviceToken);
+                }
                 // Keep the handle alive briefly while the client consumes the response.
                 using var drain = CancellationTokenSource.CreateLinkedTokenSource(serviceToken);
                 drain.CancelAfter(TimeSpan.FromSeconds(2));
@@ -85,6 +92,16 @@ internal sealed class NamedPipeServer(
             if (!serviceToken.IsCancellationRequested) logger.LogDebug("Named pipe client request ended ({Type}).", error.GetType().Name);
         }
         finally { _clientLimit.Release(); }
+    }
+
+    private static async Task TryWriteInternalErrorAsync(Stream pipe, Exception error, CancellationToken token)
+    {
+        try
+        {
+            await WriteFrameAsync(pipe, PulseContractJson.Failure("unavailable", "service.internal_error",
+                $"The service could not complete the request ({error.GetType().Name})."), token);
+        }
+        catch (Exception writeError) when (writeError is IOException or UnauthorizedAccessException or InvalidOperationException) { }
     }
 
     [SupportedOSPlatform("windows")]
@@ -239,9 +256,9 @@ internal sealed class NamedPipeServer(
     private bool CanRunAdministratorOperation(NamedPipeServerStream pipe)
     {
         try { return IsAdministrator(pipe); }
-        catch (Exception error) when (error is SecurityException or Win32Exception or IOException or
-                                      InvalidOperationException or UnauthorizedAccessException)
+        catch (Exception error) when (error is not OperationCanceledException)
         {
+            // Fail closed on any unexpected error, and record its type for diagnosis.
             logger.LogWarning("Named pipe administrator authorization failed closed ({Type}, 0x{HResult:X8}).",
                 error.GetType().Name, error.HResult);
             return false;
