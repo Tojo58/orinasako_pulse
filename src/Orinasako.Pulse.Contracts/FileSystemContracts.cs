@@ -9,3 +9,5 @@ public sealed record FileWatchStatus(string Root, long Revision, bool Complete, 
 public sealed record FileInventoryPage(FileWatchStatus Status, IReadOnlyList<FileEntry> Entries, int? NextOffset);
 public sealed record FileChange(long Sequence, string Kind, string Path, string? OldPath, DateTimeOffset ObservedAt, string Source = "reconciliation");
 public sealed record FileChangePage(long Cursor, bool ResetRequired, IReadOnlyList<FileChange> Changes);
+public sealed record DirectoryEntry(string Name, string Path, bool Directory, long SizeBytes, DateTimeOffset CreatedAt, DateTimeOffset ModifiedAt);
+public sealed record DirectoryEntryPage(string Path, IReadOnlyList<DirectoryEntry> Entries, bool Truncated);

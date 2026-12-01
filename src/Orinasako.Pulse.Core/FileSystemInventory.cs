@@ -91,6 +91,43 @@ public static class FileSystemInventory
             .OrderBy(Path.GetFileName, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
+    public const int MaxListedEntries = 1000;
+
+    public static DirectoryEntryPage EntryPage(string root, int maxEntries = MaxListedEntries)
+    {
+        root = Normalize(root);
+        if (!Directory.Exists(root)) throw new DirectoryNotFoundException("The listed folder does not exist.");
+        var entries = new List<DirectoryEntry>();
+        var truncated = false;
+        foreach (var child in Directory.EnumerateFileSystemEntries(root, "*", Options))
+        {
+            if (entries.Count >= maxEntries)
+            {
+                truncated = true;
+                break;
+            }
+            var isDirectory = (File.GetAttributes(child) & FileAttributes.Directory) != 0;
+            var info = isDirectory ? (FileSystemInfo)new DirectoryInfo(child) : new FileInfo(child);
+            entries.Add(new DirectoryEntry(info.Name, child, isDirectory,
+                isDirectory ? 0 : ((FileInfo)info).Length, info.CreationTimeUtc, info.LastWriteTimeUtc));
+        }
+        return new DirectoryEntryPage(root,
+            entries.OrderByDescending(entry => entry.Directory)
+                .ThenBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase).ToArray(),
+            truncated);
+    }
+
+    public static bool IsDirectChild(string root, string path)
+    {
+        try
+        {
+            var parent = Path.GetDirectoryName(Path.GetFullPath(path));
+            return parent is not null && string.Equals(
+                Path.TrimEndingDirectorySeparator(parent), Path.TrimEndingDirectorySeparator(Normalize(root)), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (ArgumentException) { return false; }
+    }
+
     public static bool Probe(string root)
     {
         root = Normalize(root);

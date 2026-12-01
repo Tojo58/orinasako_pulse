@@ -96,9 +96,11 @@ Les opérations sensibles (toutes sauf `status`, `inventory`, `diagnostics`, `re
 | `fileWatchRefresh` | `fileWatch.consumer`, `root` | `true` | utilisateur actif ou administrateur |
 | `fileWatchPauseVolume` | `fileWatch.consumer`, `root` (lecteur entier, ex. `D:\`) | `true` après pause de 60 s | utilisateur actif ou administrateur |
 | `directories` | `path` (dossier absolu) | liste des sous-dossiers directs, chemins complets, triés, 300 au maximum ; listée avec les droits de l'utilisateur actif | utilisateur actif ou administrateur |
+| `entries` | `path` (dossier absolu) | `DirectoryEntryPage` : chemin, entrées directes (dossiers d'abord, puis fichiers, triés par nom) avec nom, chemin complet, taille (0 pour un dossier), date de création et de modification ; `truncated` quand plus de 1 000 entrées existent ; listée avec les droits de l'utilisateur actif | utilisateur actif ou administrateur |
 
 Remarques :
 
+- `entries` répond `path.not_found` quand le dossier n'existe pas pour l'utilisateur actif ; un dossier vide répond une liste vide. Les deux cas ne doivent jamais être confondus côté client.
 - `inventory` répond `inventory.not_ready` tant que le premier inventaire n'est pas terminé.
 - `subscribe` répond `ok: true` avec `payload` nul quand le délai expire sans événement ; ce n'est pas une erreur.
 - Une opération administrateur demandée sans droits répond `access.administrator_required` et ne s'exécute pas.
@@ -116,6 +118,7 @@ Remarques :
 | `inventory.not_ready` | Premier inventaire pas encore terminé. |
 | `device.not_found` | Disque demandé inconnu. |
 | `session.unavailable` | Aucune session utilisateur active ne peut exécuter la lecture demandée (`directories`). Le client doit afficher l'indisponibilité, jamais une liste vide. |
+| `path.not_found` | Le dossier demandé n'existe pas pour l'utilisateur actif (`entries`). Distinct d'un dossier vide. |
 | `service.operation_failed` | Erreur interne du service. Le détail est dans le journal, jamais dans la réponse. |
 
 Les messages d'erreur ne contiennent jamais de jetons, de codes d'enrôlement, de numéros de série bruts ni de chemins Windows.
@@ -260,6 +263,21 @@ Réponse :
 {
   "contractMajor": 2, "contractMinor": 0, "requestId": "req-0003", "ok": true, "errorCode": null, "error": null,
   "payload": ["D:\\Films\\Action", "D:\\Films\\Docs"]
+}
+```
+
+### entries
+
+Requête : `{ "contractMajor": 2, "contractMinor": 0, "requestId": "req-0004", "operation": "entries", "path": "D:\\Films" }`
+
+Réponse :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 0, "requestId": "req-0004", "ok": true, "errorCode": null, "error": null,
+  "payload": { "path": "D:\\Films", "entries": [
+    { "name": "Action", "path": "D:\\Films\\Action", "directory": true, "sizeBytes": 0, "createdAt": "2026-01-02T03:04:05.1234567+00:00", "modifiedAt": "2026-01-02T03:04:05.1234567+00:00" }
+  ], "truncated": false }
 }
 ```
 

@@ -16,7 +16,7 @@ public static class PulseProtocol
 
 }
 
-public enum PulseOperation { Status, Inventory, Diagnostics, ResolvePath, Refresh, Subscribe, Connect, ConnectionsList, Disconnect, Sync, Logs, SystemReport, FileWatchConfigure, FileWatchStatus, FileInventoryPage, FileChanges, FileWatchRefresh, FileWatchPauseVolume, Directories }
+public enum PulseOperation { Status, Inventory, Diagnostics, ResolvePath, Refresh, Subscribe, Connect, ConnectionsList, Disconnect, Sync, Logs, SystemReport, FileWatchConfigure, FileWatchStatus, FileInventoryPage, FileChanges, FileWatchRefresh, FileWatchPauseVolume, Directories, Entries }
 public enum MetricStatus { Available, Unavailable, Unsupported, Error }
 public enum PulseHealth { Healthy, Degraded, Critical, Unavailable, Unknown }
 public enum PulseTechnology { Hdd, Ssd, Nvme, Scm, Unknown }

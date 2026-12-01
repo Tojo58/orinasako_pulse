@@ -198,6 +198,7 @@ internal sealed class NamedPipeServer(
                 PulseOperation.Logs => PulseContractJson.Success(request.RequestId,
                     fileLogger.ReadLast(request.LogLines ?? 50)),
                 PulseOperation.Directories => await DirectoriesAsync(request, token),
+                PulseOperation.Entries => await EntriesAsync(request, token),
                 _ => PulseContractJson.Failure(request.RequestId, "request.unsupported_operation", "Operation is not supported.")
             };
         }
@@ -387,6 +388,24 @@ internal sealed class NamedPipeServer(
         return directories is null
             ? PulseContractJson.Failure(request.RequestId, "session.unavailable", "No active Windows user session can list directories.")
             : PulseContractJson.Success(request.RequestId, directories);
+    }
+
+    private async Task<PulseResponse> EntriesAsync(PulseRequest request, CancellationToken token)
+    {
+        string root;
+        try { root = FileSystemInventory.Normalize(request.Path ?? ""); }
+        catch (ArgumentException) { throw new InvalidDataException("A valid directory path is required."); }
+        try
+        {
+            var page = await EntryListWorker.ScanAsync(root, token);
+            return page is null
+                ? PulseContractJson.Failure(request.RequestId, "session.unavailable", "No active Windows user session can list entries.")
+                : PulseContractJson.Success(request.RequestId, page);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return PulseContractJson.Failure(request.RequestId, "path.not_found", "The requested folder does not exist for the active user.");
+        }
     }
 
     private PulseResponse ResolvePath(PulseRequest request)

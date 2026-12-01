@@ -33,6 +33,20 @@ if (args.Length == 3 && args[0] == "--directory-list")
     return;
 }
 
+if (args.Length == 3 && args[0] == "--entry-list")
+{
+    try
+    {
+        var result = FileSystemInventory.EntryPage(args[1]);
+        await using var output = new FileStream(args[2], FileMode.Truncate, FileAccess.Write, FileShare.None);
+        await JsonSerializer.SerializeAsync(output, result, PulseContractJson.Options);
+    }
+    catch (DirectoryNotFoundException) { Environment.ExitCode = 2; }
+    catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+    { Environment.ExitCode = 1; }
+    return;
+}
+
 if (args.Length == 2 && args[0] == "--network-volumes")
 {
     try
