@@ -234,8 +234,10 @@ jobs:
           $note = if ($metadata.authenticode.mode -eq 'signed') { 'Authenticode-signed Windows release.' } else { 'Unsigned Windows release: verify the GitHub build provenance and SHA-256 before installation. Windows may display a publisher warning.' }
           $assets = @(Get-ChildItem artifacts/release -File | ForEach-Object { $_.FullName })
           $development = $env:RELEASE_CHANNEL -eq 'development'
-          $createArguments = if ($development) { @('--prerelease') } else { @() }
-          gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --title "Orinasako Pulse $env:RELEASE_VERSION" --notes $note --draft @createArguments @assets
+          $ghArguments = @('release', 'create', $env:RELEASE_TAG, '--target', $env:GITHUB_SHA, '--title', "Orinasako Pulse $env:RELEASE_VERSION", '--notes', $note, '--draft')
+          if ($development) { $ghArguments += '--prerelease' }
+          $ghArguments += $assets
+          & gh @ghArguments
           if ($LASTEXITCODE -ne 0) { throw "Draft release upload failed." }
           if ($development) {
             gh release edit $env:RELEASE_TAG --draft=false --prerelease
