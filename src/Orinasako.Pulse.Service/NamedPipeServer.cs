@@ -157,7 +157,7 @@ internal sealed class NamedPipeServer(
             return;
         }
 
-        if (PulseProtocol.RequiresAdministrator(request.Operation) && !CanRunAdministratorOperation(pipe))
+        if (PulseProtocol.RequiresAdministrator(request.Operation) && !AuthorizedForAdministrativeOperation(pipe, request.Operation))
         {
             await WriteFrameAsync(pipe, PulseContractJson.Failure(request.RequestId, "access.administrator_required",
                 "Run this Orinasako Pulse command from an elevated Administrator session."), token);
@@ -299,6 +299,82 @@ internal sealed class NamedPipeServer(
             finally { CloseHandle(token); }
         }
         finally { CloseHandle(process); }
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint WTSGetActiveConsoleSessionId();
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)] private static extern bool WTSQuerySessionInformation(IntPtr server, uint sessionId,
+        int infoClass, out IntPtr buffer, out uint bytesReturned);
+    [DllImport("wtsapi32.dll")]
+    private static extern void WTSFreeMemory(IntPtr memory);
+
+    private const uint NoActiveConsoleSession = 0xFFFFFFFF;
+    private const int WtsUserName = 5;
+    private const int WtsDomainName = 7;
+    private const uint TokenDuplicate = 0x0002;
+
+    /// <summary>Administrator operations are allowed to administrators, and to the account of the active session for
+    /// operations that declare it. A failure while checking the session account is refused and logged.</summary>
+    [SupportedOSPlatform("windows")]
+    private bool AuthorizedForAdministrativeOperation(NamedPipeServerStream pipe, PulseOperation operation)
+    {
+        if (PulseProtocol.AllowsActiveSessionUser(operation))
+        {
+            try { if (SameUser(ClientUserSid(pipe), ActiveSessionUserSid())) return true; }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                logger.LogWarning("Active session user check failed closed ({Type}, 0x{HResult:X8}).", error.GetType().Name, error.HResult);
+            }
+        }
+        return CanRunAdministratorOperation(pipe);
+    }
+
+    /// <summary>True only when both SIDs are known and equal. An unknown caller, or no active session, is refused.</summary>
+    internal static bool SameUser(string? callerSid, string? sessionSid) =>
+        !string.IsNullOrEmpty(callerSid) && !string.IsNullOrEmpty(sessionSid) &&
+        string.Equals(callerSid, sessionSid, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The SID of the account that owns the connected client process, read from its token.</summary>
+    [SupportedOSPlatform("windows")]
+    private static string? ClientUserSid(NamedPipeServerStream pipe)
+    {
+        if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out var processId)) return null;
+        var process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero) return null;
+        try
+        {
+            if (!OpenProcessToken(process, TokenQuery | TokenDuplicate, out var token)) return null;
+            try
+            {
+                using var identity = new WindowsIdentity(token);
+                return identity.User?.Value;
+            }
+            finally { CloseHandle(token); }
+        }
+        finally { CloseHandle(process); }
+    }
+
+    /// <summary>The SID of the account signed in at the active console session, or null when none is active.</summary>
+    [SupportedOSPlatform("windows")]
+    private static string? ActiveSessionUserSid()
+    {
+        var session = WTSGetActiveConsoleSessionId();
+        if (session == NoActiveConsoleSession) return null;
+        var user = QuerySessionString(session, WtsUserName);
+        if (string.IsNullOrEmpty(user)) return null;
+        var domain = QuerySessionString(session, WtsDomainName);
+        var account = string.IsNullOrEmpty(domain) ? user : domain + "\\" + user;
+        try { return new NTAccount(account).Translate(typeof(SecurityIdentifier)).Value; }
+        catch (IdentityNotMappedException) { return null; }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static string? QuerySessionString(uint session, int infoClass)
+    {
+        if (!WTSQuerySessionInformation(IntPtr.Zero, session, infoClass, out var buffer, out _)) return null;
+        try { return Marshal.PtrToStringUni(buffer); }
+        finally { WTSFreeMemory(buffer); }
     }
 
     private PulseResponse Diagnostics(PulseRequest request)

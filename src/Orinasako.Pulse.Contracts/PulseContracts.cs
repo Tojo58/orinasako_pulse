@@ -13,6 +13,10 @@ public static class PulseProtocol
     public static bool RequiresAdministrator(PulseOperation operation) => operation is not
         (PulseOperation.Status or PulseOperation.Inventory or PulseOperation.Diagnostics or
          PulseOperation.ResolvePath or PulseOperation.Subscribe);
+
+    /// <summary>Operations that do not need administrator rights when the caller is the account signed in at the active
+    /// console session. They run with that account's own rights; any other caller still needs administrator rights.</summary>
+    public static bool AllowsActiveSessionUser(PulseOperation operation) => operation is PulseOperation.Directories;
 }
 
 public enum PulseOperation { Status, Inventory, Diagnostics, ResolvePath, Refresh, Subscribe, Connect, ConnectionsList, Disconnect, Sync, Logs, SystemReport, FileWatchConfigure, FileWatchStatus, FileInventoryPage, FileChanges, FileWatchRefresh, FileWatchPauseVolume, Directories }

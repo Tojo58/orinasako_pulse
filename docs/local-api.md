@@ -93,7 +93,7 @@ Les types cités sont définis dans `Orinasako.Pulse.Contracts`.
 | `fileChanges` | `fileWatch.consumer`, `root`, `cursor` | `FileChangePage` : curseur, `resetRequired`, changements | oui |
 | `fileWatchRefresh` | `fileWatch.consumer`, `root` | `true` | oui |
 | `fileWatchPauseVolume` | `fileWatch.consumer`, `root` (lecteur entier, ex. `D:\`) | `true` après pause de 60 s | oui |
-| `directories` | `path` (dossier absolu) | liste des sous-dossiers directs, chemins complets, triés, 300 au maximum ; listée avec les droits de l'utilisateur actif | oui |
+| `directories` | `path` (dossier absolu) | liste des sous-dossiers directs, chemins complets, triés, 300 au maximum ; listée avec les droits de l'utilisateur actif | non pour l'utilisateur de la session active ; oui pour les autres appelants |
 
 Remarques :
 
