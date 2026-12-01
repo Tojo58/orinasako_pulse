@@ -21,6 +21,7 @@ internal sealed class FileWatchService : BackgroundService
         public DateTimeOffset LastUsnCheck;
         public int Scanning;
         public int Dirty = 1;
+        public bool SessionMissing;
         public void Dispose()
         {
             lock (Gate)
@@ -199,16 +200,29 @@ internal sealed class FileWatchService : BackgroundService
                     try
                     {
                     var upper = UsnCheckpoint.Read(item.Watch.Root);
-                    FileInventory inventory;
-                    try { inventory = await FileInventoryWorker.ScanAsync(item.Watch.Root, worker.Token); }
+                    FileInventory? scanned = null;
+                    var failed = false;
+                    try { scanned = await FileInventoryWorker.ScanAsync(item.Watch.Root, worker.Token); }
                     catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                     catch (OperationCanceledException) when (worker.IsCancellationRequested)
                     { Interlocked.Exchange(ref item.Observation.Dirty, 1); return; }
                     catch (Exception error)
                     {
+                        failed = true;
                         logger.LogWarning("Filesystem inventory unavailable ({Type}).", error.GetType().Name);
-                        inventory = new(item.Watch.Root, false, [], [item.Watch.Root]);
                     }
+                    // A missing user session is an expected state (boot, lock screen): log its start and end once, not on every scan.
+                    if (scanned is null && !failed && !item.Observation.SessionMissing)
+                    {
+                        item.Observation.SessionMissing = true;
+                        logger.LogInformation("No active Windows user session; filesystem inventory is paused until one is available.");
+                    }
+                    else if (scanned is not null && item.Observation.SessionMissing)
+                    {
+                        item.Observation.SessionMissing = false;
+                        logger.LogInformation("Windows user session available; filesystem inventory resumed.");
+                    }
+                    var inventory = scanned ?? new FileInventory(item.Watch.Root, false, [], [item.Watch.Root]);
                     if (worker.IsCancellationRequested) { Interlocked.Exchange(ref item.Observation.Dirty, 1); return; }
                     try
                     {

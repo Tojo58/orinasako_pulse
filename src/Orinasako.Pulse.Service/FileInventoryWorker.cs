@@ -7,7 +7,8 @@ namespace Orinasako.Pulse.Service;
 
 internal static class FileInventoryWorker
 {
-    internal static async Task<FileInventory> ScanAsync(string root, CancellationToken token)
+    /// <returns>null when no interactive user session can run the worker; the caller records an incomplete inventory.</returns>
+    internal static async Task<FileInventory?> ScanAsync(string root, CancellationToken token)
     {
         var executable = Path.Combine(AppContext.BaseDirectory, "Orinasako.Pulse.Service.exe");
         var output = Path.GetTempFileName();
@@ -15,8 +16,8 @@ internal static class FileInventoryWorker
         try
         {
             // Use the active user's permissions even for local paths. Never fall back to SYSTEM.
-            child = InteractiveUserProcess.TryStart(executable, ["--filesystem-inventory", root, output], output, out var principalKey)
-                ?? throw new IOException("No active Windows session for filesystem inventory.");
+            child = InteractiveUserProcess.TryStart(executable, ["--filesystem-inventory", root, output], output, out var principalKey);
+            if (child is null) return null;
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
             budget.CancelAfter(TimeSpan.FromMinutes(3));
             await child.WaitForExitAsync(budget.Token);

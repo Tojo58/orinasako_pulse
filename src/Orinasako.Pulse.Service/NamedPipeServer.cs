@@ -75,8 +75,8 @@ internal sealed class NamedPipeServer(
                 // Keep the handle alive briefly while the client consumes the response.
                 using var drain = CancellationTokenSource.CreateLinkedTokenSource(serviceToken);
                 drain.CancelAfter(TimeSpan.FromSeconds(2));
-                try { await pipe.ReadExactlyAsync(new byte[1], drain.Token); }
-                catch (EndOfStreamException) { }
+                // Any result (a byte or end of stream) means the client has finished; end of stream is not thrown as an exception.
+                try { _ = await pipe.ReadAsync(new byte[1], drain.Token); }
                 catch (OperationCanceledException) when (!serviceToken.IsCancellationRequested) { }
             }
         }
