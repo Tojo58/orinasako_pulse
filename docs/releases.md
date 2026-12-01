@@ -10,8 +10,14 @@ The installer can also be signed by another approved code-signing provider, but 
 
 ## Consuming a release
 
-Verify the official binary at build time with `gh attestation verify <setup.exe> --repo Tojo58/orinasako_pulse --signer-workflow Tojo58/orinasako_pulse/.github/workflows/ci.yml`. Pin its SHA-256 and version in the consumer installer. A hash fetched from the same download server at installation time is not a substitute for an embedded trusted digest or a signed manifest. The metadata JSON describes the published binary; it is not an RSA-signed update manifest. Consumers may maintain independent update trust roots. No Orinasako credentials or remote services are necessary to install Orinasako Pulse.
+Each published Windows setup is built by this repository's CI workflow and attested by GitHub for its source commit. Check the attestation with `gh attestation verify <setup.exe> --repo Tojo58/orinasako_pulse --signer-workflow Tojo58/orinasako_pulse/.github/workflows/ci.yml`.
+
+The SHA-256 values and the metadata JSON published next to a binary come from the same release. They detect corruption, but they do not authenticate the binary on their own; the attestation is the provenance proof.
+
+Each consumer chooses its own verification policy: pin a version and SHA-256, verify the attestation before installing, or accept the latest release of this repository. The metadata JSON is not an RSA-signed update manifest, and consumers may maintain their own update trust roots.
+
+No account or remote service from any application is needed to install Orinasako Pulse.
 
 ## Rename and compatibility
 
-Orinasako Pulse est l'identité produit à partir de la 2.0.0. Le dépôt public canonique est `Tojo58/orinasako_pulse`. Le protocole local (pipe `orinasako-pulse.v2`) et le protocole distant (`/api/orinasako-pulse/v2`) passent en version majeure 2 : rupture volontaire. Le dossier de données devient `%ProgramData%\OrinasakoPulse` et l'entropie DPAPI change : les connexions enrôlées sous l'ancien nom ne sont plus relues, chaque serveur doit donc être réenrôlé. Le service devient `OrinasakoPulse` ; l'installeur retire toujours l'ancienne inscription `StorageAgent` après un démarrage réussi. Valider la migration sous Windows avant la production.
+Orinasako Pulse is the product identity from 2.0.0. The canonical public repository is `Tojo58/orinasako_pulse`. The local protocol (named pipe `orinasako-pulse.v2`) and the remote protocol (`/api/orinasako-pulse/v2`) move to major version 2; this is a deliberate break. The data directory becomes `%ProgramData%\OrinasakoPulse` and the DPAPI entropy changes, so connections enrolled under the old name are not read again and each server must be re-enrolled. The service becomes `OrinasakoPulse`; the installer still retires the old `StorageAgent` registration after a successful start. Validate the migration on Windows before production.
