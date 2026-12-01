@@ -77,7 +77,12 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch (Win32Exception error) when (error.NativeErrorCode is 2 or 3 or 21 or 1167) { return null; }
+        catch (Win32Exception error) when (error.NativeErrorCode is 2 or 3 or 21 or 1167)
+        {
+            // Windows Storage still lists this disk: keep it with its WMI health instead of dropping it silently.
+            return reliability?.HealthStatus is null ? null
+                : UnavailableDisk(number, reliability, "device.not_ready", $"The storage device did not open (win32 {error.NativeErrorCode}); health comes from Windows Storage.");
+        }
         catch (Exception error) when (error is Win32Exception or IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return UnavailableDisk(number, reliability, "device.query_failed", $"Read-only device query failed (0x{error.HResult:X8}).");
@@ -88,7 +93,11 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
     {
         using var readHandle = NativeStorageIo.Open($@"\\.\PhysicalDrive{number}");
         var descriptorBytes = NativeStorageIo.QueryProperty(readHandle, 0);
-        if (descriptorBytes is null || descriptorBytes.Length < 36) return null;
+        if (descriptorBytes is null || descriptorBytes.Length < 36)
+        {
+            return reliability?.HealthStatus is null ? null
+                : UnavailableDisk(number, reliability, "device.descriptor_unavailable", "The storage descriptor query returned no data; health comes from Windows Storage.");
+        }
         var descriptor = ParseDescriptor(descriptorBytes);
         var capacity = NativeStorageIo.QueryCapacity(readHandle);
         var uniqueIdBytes = NativeStorageIo.QueryProperty(readHandle, 2);
@@ -314,19 +323,21 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         GetVolumeInformation(root, label, (uint)label.Capacity, out _, out _, out _, fileSystem, (uint)fileSystem.Capacity);
         var capacityAvailable = GetDiskFreeSpaceEx(root, out var freeToCaller, out var total, out _);
         IReadOnlyList<int> diskNumbers = [];
+        string? mappingDiagnostic = null;
         try
         {
-            using var handle = NativeStorageIo.Open(volumeName.TrimEnd('\\'), allowReadOnlyCommands: false);
+            using var handle = NativeStorageIo.OpenQuery(volumeName.TrimEnd('\\'));
             diskNumbers = NativeStorageIo.QueryVolumeDiskNumbers(handle);
+            if (diskNumbers.Count == 0) mappingDiagnostic = "Physical disk link returned no disk extent.";
         }
-        catch (Win32Exception) { }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        catch (Win32Exception error) { mappingDiagnostic = $"Physical disk link unavailable (win32 {error.NativeErrorCode})."; }
+        catch (IOException) { mappingDiagnostic = "Physical disk link unavailable (I/O error)."; }
+        catch (UnauthorizedAccessException) { mappingDiagnostic = "Physical disk link unavailable (access denied)."; }
         return new VolumeRead(identities.CreateVolumeId(volumeName), label.ToString(), fileSystem.ToString(), kind, mounts,
             capacityAvailable ? total : null, diskNumbers,
             new VolumeStorageValue(capacityAvailable ? total : null, capacityAvailable ? freeToCaller : null),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-                System.Text.Encoding.UTF8.GetBytes("volume:" + volumeName.ToUpperInvariant()))).ToLowerInvariant());
+                System.Text.Encoding.UTF8.GetBytes("volume:" + volumeName.ToUpperInvariant()))).ToLowerInvariant(), mappingDiagnostic);
     }
 
     private static Descriptor ParseDescriptor(byte[] bytes)
@@ -476,13 +487,13 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
     private sealed record Descriptor(string? Vendor, string? Model, string? Firmware, string? Serial, uint BusType);
     private sealed record VolumeRead(string Id, string? Label, string? FileSystem, PulseVolumeKind Kind,
         IReadOnlyList<string> Mounts, long? Capacity, IReadOnlyList<int> DeviceNumbers, VolumeStorageValue? Storage,
-        string? LocalMountFingerprint = null)
+        string? LocalMountFingerprint = null, string? MappingDiagnostic = null)
     {
         public PulseVolume Contract => new(Id, Label, FileSystem, Kind, Mounts,
             MetricValue(Capacity, "Windows volume inventory"),
             MetricValue(Storage?.FreeBytes, "GetDiskFreeSpaceEx"),
             MetricValue(Storage is { CapacityBytes: { } total, FreeBytes: { } free } ? Math.Max(0, total - free) : null, "GetDiskFreeSpaceEx"),
-            [], Storage is null ? "Volume capacity is unavailable." : null, LocalMountFingerprint);
+            [], Storage is null ? "Volume capacity is unavailable." : MappingDiagnostic, LocalMountFingerprint);
     }
     private sealed record VolumeStorageValue(long? CapacityBytes, long? FreeBytes);
     private sealed record ScsiSample(PulseHealth Health, string? HealthBasis, int? TemperatureC,

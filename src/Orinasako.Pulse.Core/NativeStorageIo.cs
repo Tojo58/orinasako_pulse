@@ -24,6 +24,14 @@ internal static class NativeStorageIo
         [In] byte[]? input, uint inputLength, [Out] byte[]? output, uint outputLength,
         out uint bytesReturned, IntPtr overlapped);
 
+    /// <summary>Opens a device without data access: enough for read-only IOCTLs such as the volume-to-disk extents, and allowed without administrator rights.</summary>
+    internal static SafeFileHandle OpenQuery(string path)
+    {
+        var handle = CreateFile(path, 0, 0x00000001 | 0x00000002 | 0x00000004, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+        return handle;
+    }
+
     internal static SafeFileHandle Open(string path, bool allowReadOnlyCommands = false)
     {
         var access = GenericRead | (allowReadOnlyCommands ? GenericWrite : 0);
