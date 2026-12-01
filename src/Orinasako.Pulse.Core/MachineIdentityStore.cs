@@ -24,6 +24,14 @@ public sealed class MachineIdentityStore(string? keyFile = null, IMachineKeyProt
         return Convert.ToHexString(hash.AsSpan(0, 20));
     }
 
+    public string CreateStoragePseudonym(string domain, string value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(domain);
+        ArgumentException.ThrowIfNullOrWhiteSpace(value);
+        var hash = HMACSHA256.HashData(GetKey(), System.Text.Encoding.UTF8.GetBytes("storage|" + domain + "|" + value));
+        return Convert.ToHexString(hash.AsSpan(0, 20));
+    }
+
     public string CreateVolumeId(string volumeIdentifier)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(volumeIdentifier);

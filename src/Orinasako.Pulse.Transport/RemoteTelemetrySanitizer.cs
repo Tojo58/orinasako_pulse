@@ -13,7 +13,8 @@ internal static class RemoteTelemetrySanitizer
         {
             Id = diskIds[disk.Id],
             DeviceNumber = null,
-            Transport = RemoteTransport(disk.Transport)
+            Transport = RemoteTransport(disk.Transport),
+            StorageIdentity = null
         }).ToArray();
         var volumes = snapshot.Volumes.Select(volume => volume with
         {
@@ -40,5 +41,5 @@ internal static class RemoteTelemetrySanitizer
         change with { DeviceId = identity.CreateRemoteDeviceId(serverUrl, "disk", change.DeviceId) };
 
     public static PulseDisk Disk(PulseDisk disk, string serverUrl, MachineIdentityStore identity) =>
-        disk with { Id = identity.CreateRemoteDeviceId(serverUrl, "disk", disk.Id), DeviceNumber = null, Transport = RemoteTransport(disk.Transport) };
+        disk with { Id = identity.CreateRemoteDeviceId(serverUrl, "disk", disk.Id), DeviceNumber = null, Transport = RemoteTransport(disk.Transport), StorageIdentity = null };
 }

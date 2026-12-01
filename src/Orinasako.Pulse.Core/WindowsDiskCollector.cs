@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
 using Orinasako.Pulse.Contracts;
 
@@ -39,8 +40,9 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         }
         else volumeError = true;
         var reliability = await Task.Run(WindowsStorageReliability.ReadByDiskNumber, cancellationToken);
+        var storage = await ReadStorageIdentityAsync(cancellationToken);
         var tasks = Enumerable.Range(0, MaxPhysicalDiskNumber + 1)
-            .Select(number => ReadDiskWithTimeoutAsync(number, reliability.GetValueOrDefault(number), cancellationToken))
+            .Select(number => ReadDiskWithTimeoutAsync(number, reliability.GetValueOrDefault(number), storage.GetValueOrDefault(number), cancellationToken))
             .ToArray();
         var diskResults = await Task.WhenAll(tasks);
         var disks = diskResults.Where(static disk => disk is not null).Cast<PulseDisk>().ToArray();
@@ -58,8 +60,19 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
                 : []);
     }
 
+    [SupportedOSPlatform("windows")]
+    private static async Task<IReadOnlyDictionary<int, StorageWmiDisk>> ReadStorageIdentityAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await Task.Run(StorageIdentityWmi.ReadByDiskNumber, cancellationToken)
+                .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        }
+        catch (TimeoutException) { return new Dictionary<int, StorageWmiDisk>(); }
+    }
+
     private async Task<PulseDisk?> ReadDiskWithTimeoutAsync(int number, ReliabilityCounters? reliability,
-        CancellationToken cancellationToken)
+        StorageWmiDisk? storage, CancellationToken cancellationToken)
     {
         try
         {
@@ -67,7 +80,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
                 return UnavailableDisk(number, reliability, "device.queue_timeout", "Storage query capacity is exhausted by a non-responsive device driver.");
             var worker = Task.Run(() =>
             {
-                try { return ReadDisk(number, reliability); }
+                try { return ReadDisk(number, reliability, storage); }
                 finally { NativeWorkers.Release(); }
             }, CancellationToken.None);
             try { return await worker.WaitAsync(TimeSpan.FromSeconds(7), cancellationToken); }
@@ -89,7 +102,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         }
     }
 
-    private PulseDisk? ReadDisk(int number, ReliabilityCounters? reliability)
+    private PulseDisk? ReadDisk(int number, ReliabilityCounters? reliability, StorageWmiDisk? storage)
     {
         using var readHandle = NativeStorageIo.Open($@"\\.\PhysicalDrive{number}");
         var descriptorBytes = NativeStorageIo.QueryProperty(readHandle, 0);
@@ -101,12 +114,14 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         var descriptor = ParseDescriptor(descriptorBytes);
         var capacity = NativeStorageIo.QueryCapacity(readHandle);
         var uniqueIdBytes = NativeStorageIo.QueryProperty(readHandle, 2);
-        var uniqueId = ReadDeviceIdentifier(uniqueIdBytes);
+        var identifiers = StorageIdentifierParser.Parse(uniqueIdBytes);
+        var uniqueId = identifiers.Count > 0 ? Convert.ToHexString(identifiers[0].Value) : null;
         var rawIdentity = !string.IsNullOrWhiteSpace(descriptor.Serial)
             ? $"serial|{descriptor.Serial}|{descriptor.Vendor}|{descriptor.Model}"
             : uniqueId is not null ? $"device-id|{uniqueId}|{descriptor.Vendor}|{descriptor.Model}" : null;
-        var confidence = rawIdentity is not null ? PulseIdentityConfidence.HardwareId : PulseIdentityConfidence.SessionOnly;
+        var confidence = StorageIdentityBuilder.Confidence(!string.IsNullOrWhiteSpace(descriptor.Serial), uniqueId is not null);
         var diskId = identities.CreateDiskId(rawIdentity ?? $"session|{Environment.MachineName}|{number}|{descriptor.Model}");
+        var storageIdentity = StorageIdentityBuilder.Build(new StorageIdentityInput(descriptor.Serial, identifiers, storage), identities);
         var transport = ToTransport(descriptor.BusType);
         var technology = transport == PulseTransport.Nvme ? PulseTechnology.Nvme : PulseTechnology.Unknown;
         var rotationRate = (int?)null;
@@ -265,7 +280,7 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
             MetricValue(mediaErrors, "NVMe health information log"), MetricValue(errorLogEntries, "NVMe health information log"),
             MetricValue(readBytes, "NVMe health information log"), MetricValue(writtenBytes, "NVMe health information log"),
             smartSupported switch { true => Metric<bool>.Available(true, "device protocol"), false => Metric<bool>.Available(false, "device protocol"), _ => Metric<bool>.Unavailable("device protocol") },
-            attributes, diagnostics, DateTimeOffset.UtcNow);
+            attributes, diagnostics, DateTimeOffset.UtcNow, storageIdentity);
     }
 
     private PulseDisk UnavailableDisk(int number, ReliabilityCounters? reliability, string code, string message)
@@ -353,24 +368,6 @@ public sealed class WindowsDiskCollector(MachineIdentityStore identities) : ISto
         return new Descriptor(ReadString(BitConverter.ToUInt32(bytes, 12)), ReadString(BitConverter.ToUInt32(bytes, 16)),
             ReadString(BitConverter.ToUInt32(bytes, 20)), ReadString(BitConverter.ToUInt32(bytes, 24)),
             BitConverter.ToUInt32(bytes, 28));
-    }
-
-    private static string? ReadDeviceIdentifier(byte[]? descriptor)
-    {
-        if (descriptor is not { Length: >= 28 }) return null;
-        var size = Math.Min(BitConverter.ToUInt32(descriptor, 4), (uint)descriptor.Length);
-        var next = 12;
-        var visited = 0;
-        while (next + 16 <= size && visited++ < 64)
-        {
-            var identifierLength = BinaryPrimitives.ReadUInt16LittleEndian(descriptor.AsSpan(next + 8, 2));
-            var nextOffset = BinaryPrimitives.ReadUInt16LittleEndian(descriptor.AsSpan(next + 10, 2));
-            if (identifierLength > 0 && next + 16 + identifierLength <= size)
-                return Convert.ToHexString(descriptor.AsSpan(next + 16, identifierLength));
-            if (nextOffset == 0) break;
-            next += nextOffset;
-        }
-        return null;
     }
 
     private static string? DecodeAscii(ReadOnlySpan<byte> data)

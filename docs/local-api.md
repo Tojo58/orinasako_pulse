@@ -123,6 +123,21 @@ Remarques :
 
 Les messages d'erreur ne contiennent jamais de jetons, de codes d'enrôlement, de numéros de série bruts ni de chemins Windows.
 
+## Identité de stockage (`storageIdentity`)
+
+Le champ optionnel `storageIdentity` de `PulseDisk` (protocole mineur 1) décrit les identifiants qui aident à reconnaître un support. Il ne contient que des pseudonymes calculés par machine : une clé HMAC locale, protégée par DPAPI, est combinée à chaque valeur brute. Un même support n'a donc pas le même pseudonyme sur deux machines, et aucun numéro de série, GUID ou identifiant USB brut n'est exposé.
+
+| Champ | Contenu |
+|---|---|
+| `partitionStyle` | `raw`, `gpt` ou `mbr`, tel que signalé par Windows Storage. |
+| `diskSignatureId` | Pseudonyme de la signature de disque MBR ou du GUID de disque GPT. |
+| `partitionCount` et `partitionIds` | Nombre de partitions et pseudonyme de chacune (GUID GPT, ou signature et géométrie MBR). |
+| `usbInstanceId` et `usbInstanceGenerated` | Pseudonyme du numéro de série de l'instance USB. Quand Windows génère l'identifiant à partir du port, `usbInstanceGenerated` vaut `true` et aucun pseudonyme n'est produit. |
+| `serialTrust` | `reported`, `placeholder` (numéro factice) ou `missing`. |
+| `identifiers` | Identifiants du descripteur de stockage (type, association, pseudonyme) et identifiant unique Windows. |
+
+Chaque `Metric` indique sa source ou son indisponibilité : une absence n'est jamais interprétée comme une valeur saine ou fiable. Un pseudonyme isolé ne désigne pas un support de façon durable : un client doit combiner plusieurs signaux et ne doit pas se fier à un numéro de série reporté comme `placeholder` ou apparaissant sur plusieurs supports. Le chemin distant n'envoie jamais ce champ.
+
 ## Règles pour les clients
 
 - Envoyer `contractMajor: 2` et un `requestId` unique par requête.

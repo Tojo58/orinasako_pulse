@@ -6,7 +6,7 @@ namespace Orinasako.Pulse.Contracts;
 public static class PulseProtocol
 {
     public const int Major = 2;
-    public const int Minor = 0;
+    public const int Minor = 1;
     public const string PipeName = "orinasako-pulse.v2";
     public const int MaxFrameBytes = 1_048_576;
 
@@ -71,7 +71,20 @@ public sealed record PulseDisk(
     Metric<bool> SmartSupported,
     IReadOnlyList<PulseSmartAttribute> SmartAttributes,
     IReadOnlyList<PulseDiagnostic> Diagnostics,
-    DateTimeOffset ObservedAt);
+    DateTimeOffset ObservedAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PulseStorageIdentity? StorageIdentity = null);
+
+public sealed record PulseStorageIdentifier(string Source, int? Type, int? Association, string Id);
+
+public sealed record PulseStorageIdentity(
+    Metric<string> PartitionStyle,
+    Metric<string> DiskSignatureId,
+    Metric<int> PartitionCount,
+    IReadOnlyList<string> PartitionIds,
+    Metric<string> UsbInstanceId,
+    Metric<bool> UsbInstanceGenerated,
+    string SerialTrust,
+    IReadOnlyList<PulseStorageIdentifier> Identifiers);
 
 public sealed record PulseSmartAttribute(
     string Protocol,
