@@ -7,6 +7,7 @@ namespace Orinasako.Pulse.Core;
 internal static class NativeStorageIo
 {
     internal const uint IoctlStorageQueryProperty = 0x002D1400;
+    internal const int StoragePropertyQueryLength = 12;
     internal const uint IoctlDiskGetLengthInfo = 0x0007405C;
     internal const uint IoctlVolumeGetDiskExtents = 0x00560000;
     internal const uint IoctlAtaPassThrough = 0x0004D02C;
@@ -24,7 +25,6 @@ internal static class NativeStorageIo
         [In] byte[]? input, uint inputLength, [Out] byte[]? output, uint outputLength,
         out uint bytesReturned, IntPtr overlapped);
 
-    /// <summary>Opens a device without data access: enough for read-only IOCTLs such as the volume-to-disk extents, and allowed without administrator rights.</summary>
     internal static SafeFileHandle OpenQuery(string path)
     {
         var handle = CreateFile(path, 0, 0x00000001 | 0x00000002 | 0x00000004, IntPtr.Zero, 3, 0, IntPtr.Zero);
@@ -41,10 +41,16 @@ internal static class NativeStorageIo
         return handle;
     }
 
+    internal static byte[] BuildStoragePropertyQuery(uint propertyId)
+    {
+        var query = new byte[StoragePropertyQueryLength];
+        BitConverter.GetBytes(propertyId).CopyTo(query, 0);
+        return query;
+    }
+
     internal static byte[]? QueryProperty(SafeFileHandle handle, uint propertyId, int outputLength = 4096)
     {
-        var input = new byte[8];
-        BitConverter.GetBytes(propertyId).CopyTo(input, 0);
+        var input = BuildStoragePropertyQuery(propertyId);
         var output = new byte[outputLength];
         if (!DeviceIoControl(handle, IoctlStorageQueryProperty, input, (uint)input.Length,
             output, (uint)output.Length, out var returned, IntPtr.Zero) || returned < 8)
@@ -67,8 +73,8 @@ internal static class NativeStorageIo
         const int protocolDataSize = 40;
         var buffer = new byte[queryHeader + protocolDataSize + dataLength];
         BitConverter.GetBytes(propertyId).CopyTo(buffer, 0);
-        BitConverter.GetBytes(0u).CopyTo(buffer, 4); // PropertyStandardQuery
-        BitConverter.GetBytes(3u).CopyTo(buffer, 8); // ProtocolTypeNvme
+        BitConverter.GetBytes(0u).CopyTo(buffer, 4);
+        BitConverter.GetBytes(3u).CopyTo(buffer, 8);
         BitConverter.GetBytes(dataType).CopyTo(buffer, 12);
         BitConverter.GetBytes(requestValue).CopyTo(buffer, 16);
         BitConverter.GetBytes(0u).CopyTo(buffer, 20);
@@ -94,7 +100,7 @@ internal static class NativeStorageIo
         const int dataLength = 512;
         var buffer = new byte[headerLength + (hasData ? dataLength : 0)];
         BitConverter.GetBytes((ushort)headerLength).CopyTo(buffer, 0);
-        BitConverter.GetBytes((ushort)(0x02 | 0x01)).CopyTo(buffer, 2); // DATA_IN | DRDY_REQUIRED; commands below are reads only.
+        BitConverter.GetBytes((ushort)(0x02 | 0x01)).CopyTo(buffer, 2);
         BitConverter.GetBytes(hasData ? (uint)dataLength : 0u).CopyTo(buffer, 8);
         BitConverter.GetBytes(5u).CopyTo(buffer, 12);
         if (IntPtr.Size == 8) BitConverter.GetBytes((ulong)headerLength).CopyTo(buffer, 24);
