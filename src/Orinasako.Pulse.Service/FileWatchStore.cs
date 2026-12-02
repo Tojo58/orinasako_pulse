@@ -155,13 +155,13 @@ internal sealed class FileWatchStore : IDisposable
         }
     }
 
-    public void Commit(Watch requested, FileInventory inventory, UsnRecovery? recovery = null)
+    public bool Commit(Watch requested, FileInventory inventory, UsnRecovery? recovery = null)
     {
         lock (gate)
         {
             using var tx = db.BeginTransaction();
             var watch = ReadWatches(requested.Consumer, tx).SingleOrDefault(w => w.Root.Equals(requested.Root, StringComparison.OrdinalIgnoreCase));
-            if (watch is null) return;
+            if (watch is null) return false;
             if ((watch.Principal is not null && watch.Principal != inventory.PrincipalKey) ||
                 (watch.RootIdentity is not null && watch.RootIdentity != inventory.RootIdentity))
                 inventory = new(watch.Root, false, [], [watch.Root]);
@@ -233,6 +233,7 @@ internal sealed class FileWatchStore : IDisposable
                 ("$usn", inventory.Complete ? recovery?.Position : null), ("$reset", resetSequence), ("$c", watch.Consumer), ("$r", watch.Root));
             status.ExecuteNonQuery();
             tx.Commit();
+            return revision != watch.Revision;
         }
     }
 

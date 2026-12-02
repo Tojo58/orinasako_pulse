@@ -23,7 +23,7 @@ public enum PulseTechnology { Hdd, Ssd, Nvme, Scm, Unknown }
 public enum PulseTransport { Ata, Sata, Scsi, Nvme, Usb, Raid, Sas, Virtual, Other, Unknown, FireWire, Sd, Mmc }
 public enum PulseIdentityConfidence { HardwareId, DeviceInstance, SessionOnly }
 public enum PulseVolumeKind { Local, Removable, Network, Optical, Unknown }
-public enum PulseChangeKind { DeviceArrived, DeviceRemoved, HealthChanged, MetricsChanged }
+public enum PulseChangeKind { DeviceArrived, DeviceRemoved, HealthChanged, MetricsChanged, FileWatchChanged }
 
 public sealed record Metric<T>(MetricStatus Status, T? Value, string Source, string? Detail = null)
 {

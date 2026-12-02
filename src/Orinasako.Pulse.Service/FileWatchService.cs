@@ -34,13 +34,15 @@ internal sealed class FileWatchService : BackgroundService
     }
     private readonly FileWatchStore store;
     private readonly ILogger<FileWatchService> logger;
+    private readonly PulseChangeHub changes;
     private readonly ConcurrentDictionary<(string Consumer, string Root), Observation> observations = new();
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> pausedVolumes = new(StringComparer.OrdinalIgnoreCase);
 
-    public FileWatchService(ILogger<FileWatchService> logger)
+    public FileWatchService(ILogger<FileWatchService> logger, PulseChangeHub changes)
     {
         this.logger = logger;
+        this.changes = changes;
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OrinasakoPulse");
         Directory.CreateDirectory(directory);
         store = new(Path.Combine(directory, "filesystem.sqlite"));
@@ -224,17 +226,19 @@ internal sealed class FileWatchService : BackgroundService
                     }
                     var inventory = scanned ?? new FileInventory(item.Watch.Root, false, [], [item.Watch.Root]);
                     if (worker.IsCancellationRequested) { Interlocked.Exchange(ref item.Observation.Dirty, 1); return; }
+                    var changed = false;
                     try
                     {
                         var recovery = inventory.Complete ? UsnCheckpoint.Recover(item.Watch.Root, item.Watch.UsnPosition, upper) : null;
-                        store.Commit(item.Watch, inventory, recovery);
+                        changed = store.Commit(item.Watch, inventory, recovery);
                     }
                     catch (Exception error)
                     {
                         logger.LogWarning("Filesystem journal commit failed ({Type}).", error.GetType().Name);
-                        try { store.Commit(item.Watch, new(item.Watch.Root, false, [], [item.Watch.Root])); }
+                        try { changed = store.Commit(item.Watch, new(item.Watch.Root, false, [], [item.Watch.Root])); }
                         catch (Exception) { Interlocked.Exchange(ref item.Observation.Dirty, 1); }
                     }
+                    if (changed) changes.Publish(new PulseChange(PulseChangeKind.FileWatchChanged, item.Watch.Root, null, null, DateTimeOffset.UtcNow));
                     item.Observation.LastScan = DateTimeOffset.UtcNow;
                     }
                     finally
