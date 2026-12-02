@@ -9,11 +9,14 @@ Unicode true
 !ifndef APP_VERSION
   !error "Pass -DAPP_VERSION from Directory.Build.props"
 !endif
+!ifndef PAYLOAD_COMPRESSOR
+  !define PAYLOAD_COMPRESSOR "lzma"
+!endif
 Name "Orinasako Pulse"
 OutFile "OrinasakoPulse-Setup-${APP_VERSION}-win-x64.exe"
 Icon "assets${BUILDSEP}orinasako-pulse.ico"
 RequestExecutionLevel admin
-SetCompressor /SOLID lzma
+SetCompressor /SOLID ${PAYLOAD_COMPRESSOR}
 Page instfiles
 Section "Install or update Orinasako Pulse"
   InitPluginsDir
