@@ -26,6 +26,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
       - name: Restore
         run: dotnet restore Orinasako.Pulse.slnx
       - name: Build
@@ -51,6 +56,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'global.json') }}
+          restore-keys: nuget-${{ runner.os }}-
       - name: Validate release identity
         shell: pwsh
         env:
@@ -126,7 +136,8 @@ jobs:
         run: |
           choco install nsis --yes --no-progress
           $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
-          & $nsis "/DAPP_VERSION=$env:RELEASE_VERSION" scripts/package.nsi
+          $compressor = if ($env:RELEASE_CHANNEL -eq 'development') { 'zlib' } else { 'lzma' }
+          & $nsis "/DAPP_VERSION=$env:RELEASE_VERSION" "/DPAYLOAD_COMPRESSOR=$compressor" scripts/package.nsi
           if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed." }
           New-Item -ItemType Directory -Path artifacts/release -Force | Out-Null
           Move-Item "OrinasakoPulse-Setup-$env:RELEASE_VERSION-win-x64.exe" artifacts/release/
