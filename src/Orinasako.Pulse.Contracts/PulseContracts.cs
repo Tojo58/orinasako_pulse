@@ -6,7 +6,7 @@ namespace Orinasako.Pulse.Contracts;
 public static class PulseProtocol
 {
     public const int Major = 2;
-    public const int Minor = 1;
+    public const int Minor = 2;
     public const string PipeName = "orinasako-pulse.v2";
     public const int MaxFrameBytes = 1_048_576;
 
@@ -16,7 +16,7 @@ public static class PulseProtocol
 
 }
 
-public enum PulseOperation { Status, Inventory, Diagnostics, ResolvePath, Refresh, Subscribe, Connect, ConnectionsList, Disconnect, Sync, Logs, SystemReport, FileWatchConfigure, FileWatchStatus, FileInventoryPage, FileChanges, FileWatchRefresh, FileWatchPauseVolume, Directories, Entries }
+public enum PulseOperation { Status, Inventory, Diagnostics, ResolvePath, Refresh, Subscribe, Connect, ConnectionsList, Disconnect, Sync, Logs, SystemReport, FileWatchConfigure, FileWatchStatus, FileInventoryPage, FileChanges, FileWatchRefresh, FileWatchPauseVolume, Directories, Entries, StorageMarkerWrite }
 public enum MetricStatus { Available, Unavailable, Unsupported, Error }
 public enum PulseHealth { Healthy, Degraded, Critical, Unavailable, Unknown }
 public enum PulseTechnology { Hdd, Ssd, Nvme, Scm, Unknown }
@@ -133,6 +133,8 @@ public sealed record OrinasakoPulseStatus(
 public sealed record PulseChange(PulseChangeKind Kind, string DeviceId, PulseHealth? PreviousHealth,
     PulseHealth? CurrentHealth, DateTimeOffset OccurredAt);
 
+public sealed record StorageMarkerRequest(string Name, string Content);
+
 public sealed record PulseRequest(
     int ContractMajor,
     int ContractMinor,
@@ -148,7 +150,8 @@ public sealed record PulseRequest(
     int? LogLines = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<SystemCategory>? SystemCategories = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AllowStorage = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FileWatchRequest? FileWatch = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] FileWatchRequest? FileWatch = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StorageMarkerRequest? Marker = null);
 
 public sealed record PulseResponse(
     int ContractMajor,

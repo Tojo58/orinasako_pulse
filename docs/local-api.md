@@ -95,6 +95,7 @@ Les opérations sensibles (toutes sauf `status`, `inventory`, `diagnostics`, `re
 | `fileChanges` | `fileWatch.consumer`, `root`, `cursor` | `FileChangePage` : curseur, `resetRequired`, changements | utilisateur actif ou administrateur |
 | `fileWatchRefresh` | `fileWatch.consumer`, `root` | `true` | utilisateur actif ou administrateur |
 | `fileWatchPauseVolume` | `fileWatch.consumer`, `root` (lecteur entier, ex. `D:\`) | `true` après pause de 60 s | utilisateur actif ou administrateur |
+| `storageMarkerWrite` | `path` (racine `X:\` d'un support amovible) ; `marker` : `name` (fichier caché `.` suivi de minuscules, chiffres et tirets) et `content` (512 octets UTF-8 au maximum) | `true` si le fichier caché a été écrit ; écriture atomique, attribut caché et lecture seule | utilisateur actif ou administrateur |
 | `directories` | `path` (dossier absolu) | liste des sous-dossiers directs, chemins complets, triés, 300 au maximum ; listée avec les droits de l'utilisateur actif | utilisateur actif ou administrateur |
 | `entries` | `path` (dossier absolu) | `DirectoryEntryPage` : chemin, entrées directes (dossiers d'abord, puis fichiers, triés par nom) avec nom, chemin complet, taille (0 pour un dossier), date de création et de modification ; `truncated` quand plus de 1 000 entrées existent ; listée avec les droits de l'utilisateur actif | utilisateur actif ou administrateur |
 
@@ -137,6 +138,10 @@ Le champ optionnel `storageIdentity` de `PulseDisk` (protocole mineur 1) décrit
 | `identifiers` | Identifiants du descripteur de stockage (type, association, pseudonyme) et identifiant unique Windows. |
 
 Chaque `Metric` indique sa source ou son indisponibilité : une absence n'est jamais interprétée comme une valeur saine ou fiable. Un pseudonyme isolé ne désigne pas un support de façon durable : un client doit combiner plusieurs signaux et ne doit pas se fier à un numéro de série reporté comme `placeholder` ou apparaissant sur plusieurs supports. Le chemin distant n'envoie jamais ce champ.
+
+## Écriture de marqueur (`storageMarkerWrite`)
+
+Seule opération qui écrit sur un support. Elle refuse toute racine qui n'est pas celle d'un volume amovible présent dans l'inventaire (`storage.not_removable`), tout nom hors du format autorisé ou tout contenu hors limite (`request.invalid` ou `storage.marker_refused`), et ne lit, ne liste, ne renomme ni ne supprime aucun autre fichier. Un fichier existant du même nom est remplacé ; un lien à cet emplacement est refusé. Le contenu est fourni par le client et n'est jamais journalisé.
 
 ## Règles pour les clients
 

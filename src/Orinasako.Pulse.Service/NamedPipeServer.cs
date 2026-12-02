@@ -199,6 +199,7 @@ internal sealed class NamedPipeServer(
                     fileLogger.ReadLast(request.LogLines ?? 50)),
                 PulseOperation.Directories => await DirectoriesAsync(request, token),
                 PulseOperation.Entries => await EntriesAsync(request, token),
+                PulseOperation.StorageMarkerWrite => StorageMarkerWrite(request),
                 _ => PulseContractJson.Failure(request.RequestId, "request.unsupported_operation", "Operation is not supported.")
             };
         }
@@ -252,6 +253,27 @@ internal sealed class NamedPipeServer(
         out int information, int informationLength, out int returnLength);
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)] private static extern bool CloseHandle(IntPtr handle);
+
+    [SupportedOSPlatform("windows")]
+    private PulseResponse StorageMarkerWrite(PulseRequest request)
+    {
+        if (request.Path is null || request.Marker is null)
+            return PulseContractJson.Failure(request.RequestId, "request.invalid", "Racine et marqueur obligatoires.");
+        var snapshot = state.Snapshot;
+        if (snapshot is null || !snapshot.Volumes.Any(volume => volume.Kind == PulseVolumeKind.Removable &&
+            volume.MountPoints.Contains(request.Path, StringComparer.OrdinalIgnoreCase)))
+            return PulseContractJson.Failure(request.RequestId, "storage.not_removable", "Le marquage est réservé à la racine d’un support amovible.");
+        try
+        {
+            StorageMarkerWriter.Write(request.Path, request.Marker.Name, request.Marker.Content);
+        }
+        catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning("Storage marker refused ({Type}, 0x{HResult:X8}).", error.GetType().Name, error.HResult);
+            return PulseContractJson.Failure(request.RequestId, "storage.marker_refused", "Le marqueur n’a pas pu être écrit sur ce support.");
+        }
+        return PulseContractJson.Success(request.RequestId, true);
+    }
 
     private const uint ProcessQueryLimitedInformation = 0x1000;
     private const uint TokenQuery = 0x0008;
