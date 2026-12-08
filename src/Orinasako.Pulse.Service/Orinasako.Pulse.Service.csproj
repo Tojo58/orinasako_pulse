@@ -4,7 +4,6 @@
     <AssemblyName>PulseService</AssemblyName>
     <AssemblyTitle>Orinasako Pulse</AssemblyTitle>
     <Product>Orinasako Pulse</Product>
-    <ApplicationIcon>$(MSBuildThisFileDirectory)../../assets/orinasako-pulse.ico</ApplicationIcon>
     <PackageId>Orinasako.Pulse.Service</PackageId>
     <Description>Windows background service for Orinasako Pulse.</Description>
   </PropertyGroup>

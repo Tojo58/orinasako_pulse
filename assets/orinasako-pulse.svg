@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="pulse-title">
+  <title id="pulse-title">Orinasako Pulse</title>
+  <defs>
+    <clipPath id="pulse-tile"><rect x="1" y="1" width="254" height="254" rx="62"/></clipPath>
+    <linearGradient id="pulse-background" x1="12" y1="9" x2="244" y2="250" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#08D9EC"/>
+      <stop offset=".52" stop-color="#075FED"/>
+      <stop offset="1" stop-color="#A42BFA"/>
+    </linearGradient>
+    <radialGradient id="pulse-light" cx="29" cy="12" r="206" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF" stop-opacity=".17"/>
+      <stop offset="1" stop-color="#FFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pulse-paper" x1="61" y1="58" x2="186" y2="211" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF"/>
+      <stop offset=".44" stop-color="#FFF"/>
+      <stop offset="1" stop-color="#EEE9FF"/>
+    </linearGradient>
+    <linearGradient id="pulse-middle" x1="55" y1="57" x2="178" y2="196" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF" stop-opacity=".93"/>
+      <stop offset="1" stop-color="#EEE9FF" stop-opacity=".91"/>
+    </linearGradient>
+    <linearGradient id="pulse-rear" x1="51" y1="53" x2="185" y2="196" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF" stop-opacity=".84"/>
+      <stop offset="1" stop-color="#EEE9FF" stop-opacity=".73"/>
+    </linearGradient>
+    <filter id="pulse-shadow" x="8" y="20" width="240" height="222" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feDropShadow dx="1" dy="5" stdDeviation="5" flood-color="#082787" flood-opacity=".24"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#pulse-tile)">
+    <path fill="url(#pulse-background)" d="M0 0h256v256H0z"/>
+    <path fill="#08D9EC" opacity=".23" d="M0 0h256v24C196 14 157 47 117 83 65 131 21 188 0 193z"/>
+    <path fill="#082787" opacity=".12" d="M256 24v43c-49 0-88 46-125 84S49 218 0 226v-39c49-19 83-74 123-109C162 43 211 15 256 24z"/>
+    <path fill="url(#pulse-light)" d="M0 0h256v256H0z"/>
+    <rect x="1.75" y="1.75" width="252.5" height="252.5" rx="61.25" fill="none" stroke="#FFF" stroke-opacity=".16"/>
+    <g filter="url(#pulse-shadow)">
+    <path fill="none" stroke="url(#pulse-paper)" stroke-width="20" stroke-linecap="round" stroke-linejoin="round" d="M29 138h49l27-71 38 122 29-77 15 27h41"/>
+    </g>
+  </g>
+</svg>

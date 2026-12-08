@@ -14,7 +14,6 @@ Unicode true
 !endif
 Name "Orinasako Pulse"
 OutFile "OrinasakoPulse-Setup-${APP_VERSION}-win-x64.exe"
-Icon "assets${BUILDSEP}orinasako-pulse.ico"
 RequestExecutionLevel admin
 SetCompressor /SOLID ${PAYLOAD_COMPRESSOR}
 Page instfiles
