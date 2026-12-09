@@ -110,7 +110,7 @@ public sealed class ContractAndPrivacyTests
         foreach (var operation in Enum.GetValues<PulseOperation>())
         {
             var readOnly = operation is PulseOperation.Status or PulseOperation.Inventory or
-                PulseOperation.Diagnostics or PulseOperation.ResolvePath or PulseOperation.Subscribe;
+                PulseOperation.Diagnostics or PulseOperation.ResolvePath or PulseOperation.Subscribe or PulseOperation.Watch;
             Assert.Equal(!readOnly, PulseProtocol.RequiresAdministrator(operation));
         }
         Assert.True(PulseProtocol.RequiresAdministrator((PulseOperation)999));

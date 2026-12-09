@@ -6,17 +6,17 @@ namespace Orinasako.Pulse.Contracts;
 public static class PulseProtocol
 {
     public const int Major = 2;
-    public const int Minor = 2;
+    public const int Minor = 3;
     public const string PipeName = "orinasako-pulse.v2";
     public const int MaxFrameBytes = 1_048_576;
 
     public static bool RequiresAdministrator(PulseOperation operation) => operation is not
         (PulseOperation.Status or PulseOperation.Inventory or PulseOperation.Diagnostics or
-         PulseOperation.ResolvePath or PulseOperation.Subscribe);
+         PulseOperation.ResolvePath or PulseOperation.Subscribe or PulseOperation.Watch);
 
 }
 
-public enum PulseOperation { Status, Inventory, Diagnostics, ResolvePath, Refresh, Subscribe, Connect, ConnectionsList, Disconnect, Sync, Logs, SystemReport, FileWatchConfigure, FileWatchStatus, FileInventoryPage, FileChanges, FileWatchRefresh, FileWatchPauseVolume, Directories, Entries, StorageMarkerWrite }
+public enum PulseOperation { Status, Inventory, Diagnostics, ResolvePath, Refresh, Subscribe, Connect, ConnectionsList, Disconnect, Sync, Logs, SystemReport, FileWatchConfigure, FileWatchStatus, FileInventoryPage, FileChanges, FileWatchRefresh, FileWatchPauseVolume, Directories, Entries, StorageMarkerWrite, Watch }
 public enum MetricStatus { Available, Unavailable, Unsupported, Error }
 public enum PulseHealth { Healthy, Degraded, Critical, Unavailable, Unknown }
 public enum PulseTechnology { Hdd, Ssd, Nvme, Scm, Unknown }

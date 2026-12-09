@@ -25,8 +25,10 @@ internal sealed class NamedPipeServer(
     ILogger<NamedPipeServer> logger) : BackgroundService
 {
     private const int MaxClients = 16;
+    private const int MaxStreams = 8;
     private const int BufferSize = 64 * 1024;
     private readonly SemaphoreSlim _clientLimit = new(MaxClients, MaxClients);
+    private int _streams;
     private static readonly string ServiceVersion = typeof(NamedPipeServer).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -160,6 +162,12 @@ internal sealed class NamedPipeServer(
         {
             await WriteFrameAsync(pipe, PulseContractJson.Failure(request.RequestId, "access.administrator_required",
                 "Run this Orinasako Pulse command from an elevated Administrator session."), token);
+            return;
+        }
+
+        if (request.Operation == PulseOperation.Watch)
+        {
+            await WatchAsync(pipe, request.RequestId, token);
             return;
         }
 
@@ -453,6 +461,46 @@ internal sealed class NamedPipeServer(
         var seconds = Math.Clamp(request.WaitSeconds ?? 30, 1, 60);
         var change = await changes.WaitAsync(TimeSpan.FromSeconds(seconds), token);
         return PulseContractJson.Success(request.RequestId, change);
+    }
+
+    private async Task WatchAsync(Stream pipe, string requestId, CancellationToken token)
+    {
+        if (Interlocked.Increment(ref _streams) > MaxStreams)
+        {
+            Interlocked.Decrement(ref _streams);
+            await WriteFrameAsync(pipe, PulseContractJson.Failure(requestId, "subscribe.capacity_reached",
+                "Too many continuous subscriptions are open."), token);
+            return;
+        }
+        try
+        {
+            using var subscription = changes.Subscribe();
+            using var stream = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var closed = CancelWhenClosedAsync(pipe, stream);
+            try
+            {
+                await WriteFrameAsync(pipe, PulseContractJson.Success<PulseChange?>(requestId, null), stream.Token);
+                await foreach (var change in subscription.Reader.ReadAllAsync(stream.Token))
+                    await WriteFrameAsync(pipe, PulseContractJson.Success<PulseChange?>(requestId, change), stream.Token);
+                if (subscription.Overflowed)
+                    await WriteFrameAsync(pipe, PulseContractJson.Failure(requestId, "subscribe.overflow",
+                        "The subscriber fell behind; reconnect and resynchronize."), stream.Token);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+            finally
+            {
+                await stream.CancelAsync();
+                await closed;
+            }
+        }
+        finally { Interlocked.Decrement(ref _streams); }
+    }
+
+    private static async Task CancelWhenClosedAsync(Stream pipe, CancellationTokenSource stream)
+    {
+        try { _ = await pipe.ReadAsync(new byte[1], stream.Token); }
+        catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException) { }
+        if (!stream.IsCancellationRequested) await stream.CancelAsync();
     }
 
     private static bool IsPathWithin(string path, string mount)

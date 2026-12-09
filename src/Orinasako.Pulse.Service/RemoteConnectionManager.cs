@@ -19,8 +19,11 @@ internal sealed class RemoteConnectionManager(
     private const int MaximumQueuedChanges = 1000;
     private readonly string _agentVersion = typeof(RemoteConnectionManager).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
     private readonly ConcurrentDictionary<string, RetryState> _retries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _registered = new(0, 1);
 
     public IReadOnlyList<RemoteConnectionInfo> List() => vault.List();
+
+    public Task WaitForRegistrationAsync(CancellationToken token) => _registered.WaitAsync(token);
 
     public async Task<RemoteConnectionInfo> ConnectAsync(string serverUrl, string code, CancellationToken token,
         IReadOnlyList<SystemCategory>? categories = null, bool? allowStorage = null)
@@ -28,6 +31,8 @@ internal sealed class RemoteConnectionManager(
         var connection = await remote.EnrollAsync(serverUrl, code, identity.CreateAgentId(serverUrl), _agentVersion, token);
         connection = connection with { Info = connection.Info with { SystemCategories = categories is { Count: > 0 } ? categories.Distinct().ToArray() : null, AllowStorage = allowStorage } };
         vault.Add(connection);
+        if (_registered.CurrentCount == 0)
+            try { _registered.Release(); } catch (SemaphoreFullException) { }
         return connection.Info;
     }
 
@@ -56,22 +61,26 @@ internal sealed class RemoteConnectionManager(
         }
     }
 
-    public void QueueChange(PulseChange change)
+    public void QueueChanges(IReadOnlyList<PulseChange> changes)
     {
+        if (changes.Count == 0) return;
         foreach (var connection in vault.ReadAll())
         {
             if (connection.Info.State != RemoteConnectionState.Connected || connection.Info.AllowStorage == false) continue;
-            var specific = new RemoteChangeEnvelope(Guid.NewGuid().ToString(), connection.Info.AgentId,
-                RemoteTelemetrySanitizer.Change(change, connection.Info.ServerUrl, identity));
+            var specific = changes.Select(change => new RemoteChangeEnvelope(Guid.NewGuid().ToString(), connection.Info.AgentId,
+                RemoteTelemetrySanitizer.Change(change, connection.Info.ServerUrl, identity))).ToArray();
             var queueFull = false;
             vault.Update(connection.Info.ConnectionId, current =>
             {
-                if (current.PendingEvents.Count >= MaximumQueuedChanges)
-                {
-                    queueFull = true;
+                var room = MaximumQueuedChanges - current.PendingEvents.Count;
+                if (room < specific.Length) queueFull = true;
+                if (room <= 0)
                     return current with { Info = current.Info with { LastError = "queue.change_capacity_reached" } };
-                }
-                return current with { PendingEvents = current.PendingEvents.Append(specific).ToArray() };
+                return current with
+                {
+                    Info = queueFull ? current.Info with { LastError = "queue.change_capacity_reached" } : current.Info,
+                    PendingEvents = current.PendingEvents.Concat(specific.Take(room)).ToArray()
+                };
             });
             if (queueFull)
                 logger.LogWarning("Remote event queue reached its configured capacity for connection {ConnectionId}; the current snapshot remains available for reconciliation.", connection.Info.ConnectionId);

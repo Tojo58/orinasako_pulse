@@ -66,6 +66,9 @@ var builder = Host.CreateApplicationBuilder(args);
 var fileLogger = new PulseFileLoggerProvider();
 builder.Logging.AddProvider(fileLogger);
 builder.Services.AddWindowsService(options => options.ServiceName = "OrinasakoPulse");
+builder.Services.AddSingleton<PulseSessionEvents>();
+if (OperatingSystem.IsWindows() && Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
+    builder.Services.AddSingleton<IHostLifetime, PulseServiceLifetime>();
 builder.Services.AddSingleton(fileLogger);
 builder.Services.AddSingleton<MachineIdentityStore>();
 builder.Services.AddSingleton<IStorageCollector, WindowsDiskCollector>();

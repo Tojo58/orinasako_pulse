@@ -5,38 +5,75 @@ using Orinasako.Pulse.Contracts;
 
 namespace Orinasako.Pulse.Service;
 
+public sealed class PulseSubscription : IDisposable
+{
+    private const int Capacity = 512;
+    private readonly PulseChangeHub _hub;
+    private readonly Channel<PulseChange> _channel = Channel.CreateBounded<PulseChange>(new BoundedChannelOptions(Capacity)
+    {
+        SingleReader = true,
+        SingleWriter = false,
+        FullMode = BoundedChannelFullMode.Wait
+    });
+    private int _overflowed;
+
+    internal PulseSubscription(PulseChangeHub hub) => _hub = hub;
+
+    public ChannelReader<PulseChange> Reader => _channel.Reader;
+    public bool Overflowed => Volatile.Read(ref _overflowed) == 1;
+
+    internal bool TryDeliver(PulseChange change)
+    {
+        if (_channel.Writer.TryWrite(change)) return true;
+        Interlocked.Exchange(ref _overflowed, 1);
+        _channel.Writer.TryComplete();
+        return false;
+    }
+
+    public void Dispose()
+    {
+        _hub.Remove(this);
+        _channel.Writer.TryComplete();
+    }
+}
+
 public sealed class PulseChangeHub
 {
     private readonly object _gate = new();
-    private readonly HashSet<Channel<PulseChange>> _subscribers = [];
+    private PulseSubscription[] _subscribers = [];
+
+    public int Subscribers => Volatile.Read(ref _subscribers).Length;
 
     public void Publish(PulseChange change)
     {
+        foreach (var subscriber in Volatile.Read(ref _subscribers))
+            if (!subscriber.TryDeliver(change)) Remove(subscriber);
+    }
+
+    public PulseSubscription Subscribe()
+    {
+        var subscription = new PulseSubscription(this);
+        lock (_gate) Volatile.Write(ref _subscribers, _subscribers.Append(subscription).ToArray());
+        return subscription;
+    }
+
+    internal void Remove(PulseSubscription subscription)
+    {
         lock (_gate)
-            foreach (var subscriber in _subscribers) subscriber.Writer.TryWrite(change);
+        {
+            if (Array.IndexOf(_subscribers, subscription) < 0) return;
+            Volatile.Write(ref _subscribers, Array.FindAll(_subscribers, item => !ReferenceEquals(item, subscription)));
+        }
     }
 
     public async Task<PulseChange?> WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var channel = Channel.CreateBounded<PulseChange>(new BoundedChannelOptions(16)
-        {
-            SingleReader = true,
-            SingleWriter = false,
-            FullMode = BoundedChannelFullMode.DropOldest
-        });
-        lock (_gate) _subscribers.Add(channel);
-        try
-        {
-            using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutSource.CancelAfter(timeout);
-            try { return await channel.Reader.ReadAsync(timeoutSource.Token); }
-            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return null; }
-        }
-        finally
-        {
-            lock (_gate) _subscribers.Remove(channel);
-            channel.Writer.TryComplete();
-        }
+        using var subscription = Subscribe();
+        using var timeoutSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutSource.CancelAfter(timeout);
+        try { return await subscription.Reader.ReadAsync(timeoutSource.Token); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return null; }
+        catch (ChannelClosedException) { return null; }
     }
 }
 

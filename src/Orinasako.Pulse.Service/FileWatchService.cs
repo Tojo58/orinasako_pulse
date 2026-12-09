@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Net.NetworkInformation;
+using System.Threading.Channels;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -10,18 +12,27 @@ namespace Orinasako.Pulse.Service;
 /// <summary>Local administrative subscriptions, durable snapshot and event journal.</summary>
 internal sealed class FileWatchService : BackgroundService
 {
+    private const int SettleMilliseconds = 1500;
+    private const long MaximumSettleMilliseconds = 15_000;
+    private static readonly TimeSpan PauseDuration = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan PauseCompletion = TimeSpan.FromSeconds(12);
+
     private sealed class Observation : IDisposable
     {
         public readonly object Gate = new();
+        public readonly Timer Settle;
         public FileSystemWatcher? Watcher;
         public CancellationTokenSource? Worker;
+        public TaskCompletionSource? Running;
         public int Reattach;
-        public DateTimeOffset LastScan;
-        public string? Usn;
-        public DateTimeOffset LastUsnCheck;
         public int Scanning;
         public int Dirty = 1;
+        public long FirstTouch;
+        public int Failures;
         public bool SessionMissing;
+
+        public Observation(Action wake) => Settle = new Timer(static state => ((Action)state!)(), wake, Timeout.Infinite, Timeout.Infinite);
+
         public void Dispose()
         {
             lock (Gate)
@@ -30,23 +41,36 @@ internal sealed class FileWatchService : BackgroundService
                 Watcher?.Dispose();
                 Watcher = null;
             }
+            Settle.Dispose();
         }
     }
     private readonly FileWatchStore store;
     private readonly ILogger<FileWatchService> logger;
     private readonly PulseChangeHub changes;
+    private readonly PulseSessionEvents sessions;
     private readonly ConcurrentDictionary<(string Consumer, string Root), Observation> observations = new();
-
     private readonly ConcurrentDictionary<string, DateTimeOffset> pausedVolumes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Channel<byte> wake = Channel.CreateBounded<byte>(new BoundedChannelOptions(1)
+    {
+        SingleReader = true,
+        SingleWriter = false,
+        FullMode = BoundedChannelFullMode.DropWrite
+    });
+    private readonly CancellationTokenSource stopping = new();
 
-    public FileWatchService(ILogger<FileWatchService> logger, PulseChangeHub changes)
+    public FileWatchService(ILogger<FileWatchService> logger, PulseChangeHub changes, PulseSessionEvents sessions)
     {
         this.logger = logger;
         this.changes = changes;
+        this.sessions = sessions;
         var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "OrinasakoPulse");
         Directory.CreateDirectory(directory);
         store = new(Path.Combine(directory, "filesystem.sqlite"));
     }
+
+    private void Wake() => wake.Writer.TryWrite(1);
+
+    private Observation Observe((string Consumer, string Root) key) => observations.GetOrAdd(key, _ => new(Wake));
 
     private static string Consumer(FileWatchRequest? request)
     {
@@ -72,6 +96,7 @@ internal sealed class FileWatchService : BackgroundService
         store.Configure(consumer, roots);
         foreach (var key in observations.Keys.Where(key => key.Consumer == consumer && !roots.Contains(key.Root, StringComparer.OrdinalIgnoreCase)))
             if (observations.TryRemove(key, out var removed)) removed.Dispose();
+        Wake();
         return true;
     }
     public IReadOnlyList<FileWatchStatus> Status(FileWatchRequest? request)
@@ -106,8 +131,8 @@ internal sealed class FileWatchService : BackgroundService
         var root = Root(request);
         var watch = store.All().SingleOrDefault(w => w.Consumer == consumer && w.Root.Equals(root, StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidDataException("Filesystem root is not registered.");
-        if (observations.TryGetValue((watch.Consumer, watch.Root), out var observation))
-            Interlocked.Exchange(ref observation.Dirty, 1);
+        Interlocked.Exchange(ref Observe((watch.Consumer, watch.Root)).Dirty, 1);
+        Wake();
         return true;
     }
 
@@ -123,10 +148,12 @@ internal sealed class FileWatchService : BackgroundService
         var root = Root(request);
         if (root.Length != 3 || !char.IsAsciiLetter(root[0]) || root[1] != ':' || root[2] != Path.DirectorySeparatorChar)
             throw new InvalidDataException("A drive root is required for a removal pause.");
-        pausedVolumes[root] = DateTimeOffset.UtcNow.AddSeconds(60);
-        var affected = observations.Where(pair => string.Equals(Path.GetPathRoot(pair.Key.Root), root, StringComparison.OrdinalIgnoreCase))
-            .Select(pair => pair.Value).ToArray();
-        foreach (var observation in affected)
+        pausedVolumes[root] = DateTimeOffset.UtcNow.Add(PauseDuration);
+        _ = Task.Delay(PauseDuration, stopping.Token).ContinueWith(_ => Wake(), CancellationToken.None,
+            TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+        var running = new List<Task>();
+        foreach (var observation in observations.Where(pair => string.Equals(Path.GetPathRoot(pair.Key.Root), root, StringComparison.OrdinalIgnoreCase))
+            .Select(pair => pair.Value))
         {
             lock (observation.Gate)
             {
@@ -134,121 +161,206 @@ internal sealed class FileWatchService : BackgroundService
                 observation.Worker?.Cancel();
                 observation.Watcher?.Dispose();
                 observation.Watcher = null;
+                if (observation.Running is { } work) running.Add(work.Task);
             }
         }
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(token);
-        budget.CancelAfter(TimeSpan.FromSeconds(12));
-        while (affected.Any(observation => { lock (observation.Gate) return observation.Worker is not null; }))
-            await Task.Delay(100, budget.Token);
+        await Task.WhenAll(running).WaitAsync(PauseCompletion, token);
         return true;
+    }
+
+    private void DevicesChanged()
+    {
+        foreach (var (key, observation) in observations)
+        {
+            var missing = observation.Watcher is null ||
+                (!FileSystemInventory.IsNetwork(key.Root) && !Directory.Exists(key.Root));
+            if (!missing) continue;
+            Interlocked.Exchange(ref observation.Reattach, 1);
+            Interlocked.Exchange(ref observation.Dirty, 1);
+        }
+        Wake();
+    }
+
+    private void NetworkChanged(object? sender, EventArgs arguments)
+    {
+        foreach (var (key, observation) in observations)
+        {
+            if (!FileSystemInventory.IsNetwork(key.Root)) continue;
+            Interlocked.Exchange(ref observation.Reattach, 1);
+            Interlocked.Exchange(ref observation.Dirty, 1);
+        }
+        Wake();
+    }
+
+    private async Task ForwardDeviceChangesAsync(PulseSubscription subscription, CancellationToken token)
+    {
+        try
+        {
+            await foreach (var change in subscription.Reader.ReadAllAsync(token))
+                if (change.Kind is PulseChangeKind.DeviceArrived or PulseChangeKind.DeviceRemoved or PulseChangeKind.MetricsChanged)
+                    DevicesChanged();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        if (subscription.Overflowed && !token.IsCancellationRequested) DevicesChanged();
     }
 
     protected override async Task ExecuteAsync(CancellationToken token)
     {
-        while (!token.IsCancellationRequested)
+        using var registration = token.Register(stopping.Cancel);
+        sessions.Available += Wake;
+        NetworkChange.NetworkAddressChanged += NetworkChanged;
+        NetworkChange.NetworkAvailabilityChanged += NetworkChanged;
+        var subscription = changes.Subscribe();
+        var devices = ForwardDeviceChangesAsync(subscription, token);
+        try
         {
-            foreach (var pause in pausedVolumes.Where(pair => pair.Value <= DateTimeOffset.UtcNow).ToArray())
-                pausedVolumes.TryRemove(pause.Key, out _);
-            var watches = store.All();
-            var keys = watches.Select(w => (w.Consumer, w.Root)).ToHashSet();
-            foreach (var key in observations.Keys)
-                if (!keys.Contains(key) && observations.TryRemove(key, out var old)) old.Dispose();
-            var due = new List<(FileWatchStore.Watch Watch, Observation Observation)>();
-            foreach (var watch in watches)
+            do
             {
-                var observation = observations.GetOrAdd((watch.Consumer, watch.Root), _ => new());
-                if (Paused(watch.Root)) continue;
-                lock (observation.Gate)
+                while (wake.Reader.TryRead(out _)) { }
+                if (subscription.Overflowed)
                 {
-                    if (Interlocked.Exchange(ref observation.Reattach, 0) != 0)
-                    {
-                        observation.Watcher?.Dispose();
-                        observation.Watcher = null;
-                    }
-                    if (!Paused(watch.Root) && observation.Watcher is null && !FileSystemInventory.IsNetwork(watch.Root))
-                        Attach(watch.Root, observation);
+                    await devices;
+                    subscription.Dispose();
+                    subscription = changes.Subscribe();
+                    devices = ForwardDeviceChangesAsync(subscription, token);
                 }
-                // USN detects lost watcher notifications and journal replacement on NTFS.
-                // Non-NTFS/SMB and restart always use a bounded full reconciliation.
-                if (DateTimeOffset.UtcNow - observation.LastUsnCheck >= TimeSpan.FromSeconds(30))
-                {
-                    var usn = FileSystemInventory.IsNetwork(watch.Root) ? null : UsnCheckpoint.Read(watch.Root);
-                    if (usn is not null && observation.Usn is not null && usn != observation.Usn)
-                        Interlocked.Exchange(ref observation.Dirty, 1);
-                    observation.Usn = usn;
-                    observation.LastUsnCheck = DateTimeOffset.UtcNow;
-                }
-                if (Interlocked.Exchange(ref observation.Dirty, 0) != 0 ||
-                    DateTimeOffset.UtcNow - observation.LastScan >= TimeSpan.FromMinutes(1))
-                {
-                    Volatile.Write(ref observation.Scanning, 1);
-                    due.Add((watch, observation));
-                }
+                await ReconcileAsync(token);
             }
-            await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token },
-                async (item, ct) =>
-                {
-                    using var worker = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                    lock (item.Observation.Gate)
-                    {
-                        if (Paused(item.Watch.Root))
-                        {
-                            Interlocked.Exchange(ref item.Observation.Dirty, 1);
-                            Volatile.Write(ref item.Observation.Scanning, 0);
-                            return;
-                        }
-                        item.Observation.Worker = worker;
-                    }
-                    try
-                    {
-                    var upper = UsnCheckpoint.Read(item.Watch.Root);
-                    FileInventory? scanned = null;
-                    var failed = false;
-                    try { scanned = await FileInventoryWorker.ScanAsync(item.Watch.Root, worker.Token); }
-                    catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-                    catch (OperationCanceledException) when (worker.IsCancellationRequested)
-                    { Interlocked.Exchange(ref item.Observation.Dirty, 1); return; }
-                    catch (Exception error)
-                    {
-                        failed = true;
-                        logger.LogWarning("Filesystem inventory unavailable ({Type}).", error.GetType().Name);
-                    }
-                    // A missing user session is an expected state (boot, lock screen): log its start and end once, not on every scan.
-                    if (scanned is null && !failed && !item.Observation.SessionMissing)
-                    {
-                        item.Observation.SessionMissing = true;
-                        logger.LogInformation("No active Windows user session; filesystem inventory is paused until one is available.");
-                    }
-                    else if (scanned is not null && item.Observation.SessionMissing)
-                    {
-                        item.Observation.SessionMissing = false;
-                        logger.LogInformation("Windows user session available; filesystem inventory resumed.");
-                    }
-                    var inventory = scanned ?? new FileInventory(item.Watch.Root, false, [], [item.Watch.Root]);
-                    if (worker.IsCancellationRequested) { Interlocked.Exchange(ref item.Observation.Dirty, 1); return; }
-                    var changed = false;
-                    try
-                    {
-                        var recovery = inventory.Complete ? UsnCheckpoint.Recover(item.Watch.Root, item.Watch.UsnPosition, upper) : null;
-                        changed = store.Commit(item.Watch, inventory, recovery);
-                    }
-                    catch (Exception error)
-                    {
-                        logger.LogWarning("Filesystem journal commit failed ({Type}).", error.GetType().Name);
-                        try { changed = store.Commit(item.Watch, new(item.Watch.Root, false, [], [item.Watch.Root])); }
-                        catch (Exception) { Interlocked.Exchange(ref item.Observation.Dirty, 1); }
-                    }
-                    if (changed) changes.Publish(new PulseChange(PulseChangeKind.FileWatchChanged, item.Watch.Root, null, null, DateTimeOffset.UtcNow));
-                    item.Observation.LastScan = DateTimeOffset.UtcNow;
-                    }
-                    finally
-                    {
-                        lock (item.Observation.Gate) item.Observation.Worker = null;
-                        Volatile.Write(ref item.Observation.Scanning, 0);
-                    }
-                });
-            await Task.Delay(TimeSpan.FromSeconds(2), token);
+            while (await wake.Reader.WaitToReadAsync(token));
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            sessions.Available -= Wake;
+            NetworkChange.NetworkAddressChanged -= NetworkChanged;
+            NetworkChange.NetworkAvailabilityChanged -= NetworkChanged;
+            subscription.Dispose();
+            await devices;
+        }
+    }
+
+    private async Task ReconcileAsync(CancellationToken token)
+    {
+        foreach (var pause in pausedVolumes.Where(pair => pair.Value <= DateTimeOffset.UtcNow).ToArray())
+            pausedVolumes.TryRemove(pause.Key, out _);
+        var watches = store.All();
+        var keys = watches.Select(w => (w.Consumer, w.Root)).ToHashSet();
+        foreach (var key in observations.Keys)
+            if (!keys.Contains(key) && observations.TryRemove(key, out var old)) old.Dispose();
+        var due = new List<(FileWatchStore.Watch Watch, Observation Observation)>();
+        foreach (var watch in watches)
+        {
+            var observation = Observe((watch.Consumer, watch.Root));
+            if (Paused(watch.Root)) continue;
+            lock (observation.Gate)
+            {
+                if (Interlocked.Exchange(ref observation.Reattach, 0) != 0)
+                {
+                    observation.Watcher?.Dispose();
+                    observation.Watcher = null;
+                }
+                if (observation.Watcher is null) Attach(watch.Root, observation);
+            }
+            if (Interlocked.Exchange(ref observation.Dirty, 0) != 0)
+            {
+                Interlocked.Exchange(ref observation.FirstTouch, 0);
+                Volatile.Write(ref observation.Scanning, 1);
+                due.Add((watch, observation));
+            }
+        }
+        if (due.Count == 0) return;
+        await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token },
+            async (item, ct) => await ScanAsync(item.Watch, item.Observation, ct));
+    }
+
+    private async Task ScanAsync(FileWatchStore.Watch watch, Observation observation, CancellationToken ct)
+    {
+        using var worker = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (observation.Gate)
+        {
+            if (Paused(watch.Root))
+            {
+                Interlocked.Exchange(ref observation.Dirty, 1);
+                Volatile.Write(ref observation.Scanning, 0);
+                return;
+            }
+            observation.Worker = worker;
+            observation.Running = running;
+        }
+        try
+        {
+            var upper = UsnCheckpoint.Read(watch.Root);
+            FileInventory? scanned = null;
+            var failed = false;
+            try { scanned = await FileInventoryWorker.ScanAsync(watch.Root, worker.Token); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (OperationCanceledException) when (worker.IsCancellationRequested)
+            { Interlocked.Exchange(ref observation.Dirty, 1); return; }
+            catch (Exception error)
+            {
+                failed = true;
+                logger.LogWarning("Filesystem inventory unavailable ({Type}).", error.GetType().Name);
+            }
+            if (scanned is null && !failed && !observation.SessionMissing)
+            {
+                observation.SessionMissing = true;
+                logger.LogInformation("No active Windows user session; filesystem inventory is paused until one is available.");
+            }
+            else if (scanned is not null && observation.SessionMissing)
+            {
+                observation.SessionMissing = false;
+                logger.LogInformation("Windows user session available; filesystem inventory resumed.");
+            }
+            if (scanned is null) Interlocked.Exchange(ref observation.Dirty, 1);
+            if (failed) Retry(observation);
+            else observation.Failures = 0;
+            var inventory = scanned ?? new FileInventory(watch.Root, false, [], [watch.Root]);
+            if (worker.IsCancellationRequested) { Interlocked.Exchange(ref observation.Dirty, 1); return; }
+            var changed = false;
+            try
+            {
+                var recovery = inventory.Complete ? UsnCheckpoint.Recover(watch.Root, watch.UsnPosition, upper) : null;
+                changed = store.Commit(watch, inventory, recovery);
+            }
+            catch (Exception error)
+            {
+                logger.LogWarning("Filesystem journal commit failed ({Type}).", error.GetType().Name);
+                try { changed = store.Commit(watch, new(watch.Root, false, [], [watch.Root])); }
+                catch (Exception) { Retry(observation); }
+            }
+            if (changed) changes.Publish(new PulseChange(PulseChangeKind.FileWatchChanged, watch.Root, null, null, DateTimeOffset.UtcNow));
+        }
+        finally
+        {
+            lock (observation.Gate)
+            {
+                observation.Worker = null;
+                observation.Running = null;
+            }
+            Volatile.Write(ref observation.Scanning, 0);
+            running.TrySetResult();
+        }
+    }
+
+    private static void Retry(Observation observation)
+    {
+        Interlocked.Exchange(ref observation.Dirty, 1);
+        var failures = Math.Min(++observation.Failures, 6);
+        try { observation.Settle.Change(TimeSpan.FromSeconds(15 << failures), Timeout.InfiniteTimeSpan); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private static void Touched(Observation observation)
+    {
+        Interlocked.Exchange(ref observation.Dirty, 1);
+        var now = Environment.TickCount64;
+        var first = Interlocked.CompareExchange(ref observation.FirstTouch, now, 0);
+        try
+        {
+            observation.Settle.Change(first != 0 && now - first >= MaximumSettleMilliseconds ? 0 : SettleMilliseconds, Timeout.Infinite);
+        }
+        catch (ObjectDisposedException) { }
     }
 
     private static void Attach(string root, Observation observation)
@@ -262,10 +374,9 @@ internal sealed class FileWatchService : BackgroundService
                 IncludeSubdirectories = true, InternalBufferSize = 64 * 1024,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
             };
-            void Dirty() => Interlocked.Exchange(ref observation.Dirty, 1);
-            watcher.Created += (_, _) => Dirty(); watcher.Deleted += (_, _) => Dirty();
-            watcher.Changed += (_, _) => Dirty(); watcher.Renamed += (_, _) => Dirty();
-            watcher.Error += (_, _) => { Interlocked.Exchange(ref observation.Reattach, 1); Dirty(); };
+            watcher.Created += (_, _) => Touched(observation); watcher.Deleted += (_, _) => Touched(observation);
+            watcher.Changed += (_, _) => Touched(observation); watcher.Renamed += (_, _) => Touched(observation);
+            watcher.Error += (_, _) => { Interlocked.Exchange(ref observation.Reattach, 1); Touched(observation); };
             watcher.EnableRaisingEvents = true;
             observation.Watcher = watcher;
         }
@@ -276,6 +387,8 @@ internal sealed class FileWatchService : BackgroundService
     public override void Dispose()
     {
         base.Dispose();
+        stopping.Cancel();
+        stopping.Dispose();
         foreach (var item in observations.Values) item.Dispose();
         store.Dispose();
     }

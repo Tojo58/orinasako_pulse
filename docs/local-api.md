@@ -10,6 +10,7 @@ Le service n'ouvre aucun port TCP ou HTTP en écoute. Les clients locaux se conn
 - **Accès** : ACL `D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;AU)`. SYSTEM et les administrateurs ont tous les droits ; tout utilisateur authentifié peut lire et écrire sur le pipe. Les clients distants sont refusés par le système.
 - **Autorisation** : certaines opérations exigent un administrateur élevé (voir [Opérations](#opérations)). Le service vérifie l'appartenance au groupe Administrateurs et l'élévation du processus client ; sinon il répond `access.administrator_required`.
 - **Une requête par connexion** : le client ouvre un pipe, envoie une requête, lit la réponse, puis ferme le pipe. Le service ferme le pipe après la réponse.
+- **Exception `watch`** : la connexion reste ouverte. Le service écrit une trame par événement jusqu'à ce que le client ferme le pipe. Au plus 8 abonnements continus sont ouverts en même temps.
 
 ## Trames
 
@@ -73,7 +74,7 @@ Champs `serverUrl`, `enrollmentCode`, `connectionId`, `systemCategories` et `all
 
 Les types cités sont définis dans `Orinasako.Pulse.Contracts`.
 
-Les opérations sensibles (toutes sauf `status`, `inventory`, `diagnostics`, `resolvePath` et `subscribe`) sont accessibles à l’utilisateur actif de la session Windows et aux administrateurs élevés ; les autres comptes locaux sont refusés. La CLI `pulse` demande elle-même l’élévation pour ses commandes administratives. Le moniteur du service ne transmet aucun nom de fichier : il marque seulement un dossier à réanalyser.
+Les opérations sensibles (toutes sauf `status`, `inventory`, `diagnostics`, `resolvePath`, `subscribe` et `watch`) sont accessibles à l’utilisateur actif de la session Windows et aux administrateurs élevés ; les autres comptes locaux sont refusés. La CLI `pulse` demande elle-même l’élévation pour ses commandes administratives. Le moniteur du service ne transmet aucun nom de fichier : il marque seulement un dossier à réanalyser.
 
 | Opération | Entrées | Charge `payload` | Accès |
 |---|---|---|---|
@@ -81,7 +82,8 @@ Les opérations sensibles (toutes sauf `status`, `inventory`, `diagnostics`, `re
 | `inventory` | aucune | `PulseSnapshot` : disques, volumes, diagnostics | tout appelant local |
 | `diagnostics` | `deviceId` | `PulseDisk` du disque demandé ; `device.not_found` s'il n'est pas dans l'inventaire le plus récent | tout appelant local |
 | `resolvePath` | `path` | `ResolvedStoragePath` : `requestedPath`, `isNetwork`, `physicalDiskIds`, `volumeIds`, `diagnostic` | tout appelant local |
-| `subscribe` | `waitSeconds` (1–60, défaut 30) | `PulseChange` si un événement arrive, sinon `payload` nul après le délai | tout appelant local |
+| `watch` | aucune | flux continu : une première trame avec `payload` nul quand l'abonnement est actif, puis une trame `PulseChange` par événement, sans perte ni délai | tout appelant local |
+| `subscribe` | `waitSeconds` (1–60, défaut 30) | compatibilité : `PulseChange` si un événement arrive, sinon `payload` nul après le délai ; préférer `watch` | tout appelant local |
 | `refresh` | `force` | `PulseSnapshot` après un nouvel inventaire | utilisateur actif ou administrateur |
 | `systemReport` | aucune | `SystemReport` : inventaire de stockage et télémétrie système | utilisateur actif ou administrateur |
 | `logs` | `logLines` (défaut 50) | liste des dernières lignes du journal du service | utilisateur actif ou administrateur |
@@ -103,7 +105,8 @@ Remarques :
 
 - `entries` répond `path.not_found` quand le dossier n'existe pas pour l'utilisateur actif ; un dossier vide répond une liste vide. Les deux cas ne doivent jamais être confondus côté client.
 - `inventory` répond `inventory.not_ready` tant que le premier inventaire n'est pas terminé.
-- `subscribe` répond `ok: true` avec `payload` nul quand le délai expire sans événement ; ce n'est pas une erreur.
+- `watch` envoie d'abord `payload` nul : le client lit alors l'état courant (`inventory`, `fileChanges`), puis applique les événements suivants. Si le client ne lit pas assez vite, le service envoie `subscribe.overflow` et ferme le flux ; le client se reconnecte et relit l'état. Au-delà de 8 flux ouverts, le service répond `subscribe.capacity_reached`.
+- `subscribe` répond `ok: true` avec `payload` nul quand le délai expire sans événement ; ce n'est pas une erreur. Les événements survenus entre deux appels ne sont pas conservés.
 - Une opération administrateur demandée sans droits répond `access.administrator_required` et ne s'exécute pas.
 
 ## Codes d'erreur
@@ -246,6 +249,31 @@ En cas de succès, la charge est un `PulseDisk` complet. Si le disque n'est pas 
   "contractMajor": 2, "contractMinor": 0, "requestId": "req-0007", "ok": false,
   "errorCode": "device.not_found", "error": "The requested device is not in the latest inventory.", "payload": null
 }
+```
+
+### watch
+
+Requête : `{ "contractMajor": 2, "contractMinor": 3, "requestId": "req-0011", "operation": "watch" }`
+
+Première trame, dès que l'abonnement est actif :
+
+```json
+{ "contractMajor": 2, "contractMinor": 3, "requestId": "req-0011", "ok": true, "errorCode": null, "error": null, "payload": null }
+```
+
+Trames suivantes, une par événement, sur la même connexion :
+
+```json
+{
+  "contractMajor": 2, "contractMinor": 3, "requestId": "req-0011", "ok": true, "errorCode": null, "error": null,
+  "payload": { "kind": "deviceArrived", "deviceId": "disk-2", "previousHealth": null, "currentHealth": "healthy", "occurredAt": "2026-12-01T09:31:00+00:00" }
+}
+```
+
+Fin forcée quand le client a pris trop de retard :
+
+```json
+{ "contractMajor": 2, "contractMinor": 3, "requestId": "req-0011", "ok": false, "errorCode": "subscribe.overflow", "error": "The subscriber fell behind; reconnect and resynchronize.", "payload": null }
 ```
 
 ### subscribe
