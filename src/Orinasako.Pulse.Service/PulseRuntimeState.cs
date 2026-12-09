@@ -161,14 +161,18 @@ public sealed class PulseRuntimeState(PulseSnapshotStore store, PulseChangeHub c
         _snapshot = await store.ReadAsync(token);
     }
 
+    public Task<PulseSnapshot> RefreshAsync(Orinasako.Pulse.Core.IStorageCollector collector,
+        bool force, CancellationToken token) => RefreshAsync(collector, force, null, token);
+
     public async Task<PulseSnapshot> RefreshAsync(Orinasako.Pulse.Core.IStorageCollector collector,
-        bool force, CancellationToken token)
+        bool force, DateTimeOffset? freshAfter, CancellationToken token)
     {
         await _refreshGate.WaitAsync(token);
         try
         {
             if (!force && Snapshot is { } cached && DateTimeOffset.UtcNow - _lastRefreshAt < TimeSpan.FromMinutes(5)) return cached;
-            if (force && Snapshot is { } fresh && DateTimeOffset.UtcNow - _lastRefreshAt < TimeSpan.FromSeconds(10)) return fresh;
+            if (force && Snapshot is { } fresh && DateTimeOffset.UtcNow - _lastRefreshAt < TimeSpan.FromSeconds(10) &&
+                (freshAfter is null || _lastRefreshAt >= freshAfter)) return fresh;
             var previous = Snapshot;
             var collected = await collector.CollectAsync(token);
             var next = collected with { Volumes = NetworkVolumes.Merge(collected.Volumes, await networkVolumes.ScanAsync(token)) };

@@ -18,6 +18,8 @@ public sealed class PulseMonitorService(
         FullMode = BoundedChannelFullMode.DropWrite
     });
     private ManagementEventWatcher? _watcher;
+    private ManagementEventWatcher? _volumeWatcher;
+    private long _changedAtTicks;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -44,6 +46,9 @@ public sealed class PulseMonitorService(
                     await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
                     while (_deviceChanges.Reader.TryRead(out _)) { }
                     change = _deviceChanges.Reader.ReadAsync(stoppingToken).AsTask();
+                    await RefreshSafelyAsync(force: true, stoppingToken,
+                        new DateTimeOffset(Interlocked.Read(ref _changedAtTicks), TimeSpan.Zero));
+                    continue;
                 }
                 await RefreshSafelyAsync(force: true, stoppingToken);
             }
@@ -61,6 +66,15 @@ public sealed class PulseMonitorService(
         try { _watcher?.Stop(); } catch (ManagementException) { }
         _watcher?.Dispose();
         _watcher = null;
+        try { _volumeWatcher?.Stop(); } catch (ManagementException) { }
+        _volumeWatcher?.Dispose();
+        _volumeWatcher = null;
+    }
+
+    private void DeviceChanged()
+    {
+        Interlocked.Exchange(ref _changedAtTicks, DateTimeOffset.UtcNow.UtcTicks);
+        _deviceChanges.Writer.TryWrite(1);
     }
 
     private void StartDeviceNotifications()
@@ -70,7 +84,7 @@ public sealed class PulseMonitorService(
         {
             _watcher = new ManagementEventWatcher(new WqlEventQuery(
                 "SELECT * FROM Win32_DeviceChangeEvent WHERE EventType = 2 OR EventType = 3"));
-            _watcher.EventArrived += (_, _) => _deviceChanges.Writer.TryWrite(1);
+            _watcher.EventArrived += (_, _) => DeviceChanged();
             _watcher.Start();
         }
         catch (ManagementException error)
@@ -85,11 +99,30 @@ public sealed class PulseMonitorService(
             _watcher?.Dispose();
             _watcher = null;
         }
+        try
+        {
+            _volumeWatcher = new ManagementEventWatcher(new WqlEventQuery(
+                "SELECT * FROM Win32_VolumeChangeEvent WHERE EventType = 2 OR EventType = 3"));
+            _volumeWatcher.EventArrived += (_, _) => DeviceChanged();
+            _volumeWatcher.Start();
+        }
+        catch (ManagementException error)
+        {
+            logger.LogWarning("Windows volume-change notifications are unavailable ({Code}); device notifications remain active.", error.ErrorCode);
+            _volumeWatcher?.Dispose();
+            _volumeWatcher = null;
+        }
+        catch (System.Runtime.InteropServices.COMException error)
+        {
+            logger.LogWarning("Windows volume-change notifications are unavailable (0x{HResult:X8}); device notifications remain active.", error.HResult);
+            _volumeWatcher?.Dispose();
+            _volumeWatcher = null;
+        }
     }
 
-    private async Task RefreshSafelyAsync(bool force, CancellationToken token)
+    private async Task RefreshSafelyAsync(bool force, CancellationToken token, DateTimeOffset? freshAfter = null)
     {
-        try { await state.RefreshAsync(collector, force, token); }
+        try { await state.RefreshAsync(collector, force, freshAfter, token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception error)
         {
