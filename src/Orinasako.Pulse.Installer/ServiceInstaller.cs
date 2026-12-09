@@ -313,6 +313,7 @@ internal static class ServiceInstaller
         {
             var status = QueryServiceState(service);
             if (status == ServiceStopped) return;
+            var processId = QueryServiceProcessId(service);
             if (status != ServiceStopPending && !ControlService(service, ServiceControlStop, out _))
             {
                 var error = Marshal.GetLastWin32Error();
@@ -321,11 +322,36 @@ internal static class ServiceInstaller
             var timer = Stopwatch.StartNew();
             while (timer.Elapsed < TimeSpan.FromSeconds(60))
             {
-                if (QueryServiceState(service) == ServiceStopped) return;
+                if (QueryServiceState(service) == ServiceStopped)
+                {
+                    WaitForProcessExit(processId, TimeSpan.FromSeconds(60) - timer.Elapsed);
+                    return;
+                }
                 Thread.Sleep(300);
             }
             throw new TimeoutException("Orinasako Pulse did not stop within 60 seconds.");
         }
+    }
+
+    private static void WaitForProcessExit(uint processId, TimeSpan budget)
+    {
+        if (processId == 0) return;
+        Process process;
+        try { process = Process.GetProcessById((int)processId); }
+        catch (ArgumentException) { return; }
+        using (process)
+        {
+            if (!process.WaitForExit(budget > TimeSpan.Zero ? budget : TimeSpan.Zero))
+                throw new TimeoutException("Orinasako Pulse process did not exit within 60 seconds.");
+        }
+    }
+
+    private static uint QueryServiceProcessId(SafeServiceHandle service)
+    {
+        var buffer = new byte[64];
+        if (!QueryServiceStatusEx(service, 0, buffer, (uint)buffer.Length, out _))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        return BitConverter.ToUInt32(buffer, 28);
     }
 
     private static uint QueryServiceState(SafeServiceHandle service)
