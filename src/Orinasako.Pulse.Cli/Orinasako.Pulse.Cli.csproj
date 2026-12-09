@@ -2,7 +2,6 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>pulse</AssemblyName>
-    <ApplicationIcon>$(MSBuildThisFileDirectory)../../assets/orinasako-pulse.ico</ApplicationIcon>
     <PackageId>Orinasako.Pulse.Cli</PackageId>
     <Description>Command-line administration for the Windows Orinasako Pulse.</Description>
   </PropertyGroup>

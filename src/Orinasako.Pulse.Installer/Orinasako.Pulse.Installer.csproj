@@ -2,7 +2,6 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>Orinasako.Pulse.Installer</AssemblyName>
-    <ApplicationIcon>$(MSBuildThisFileDirectory)../../assets/orinasako-pulse.ico</ApplicationIcon>
     <PackageId>Orinasako.Pulse.Installer</PackageId>
     <Description>Install, update, and uninstall the Orinasako Pulse Windows service.</Description>
   </PropertyGroup>
