@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "component": {
+    "id": "windows:storage-agent",
+    "name": "Orinasako Pulse",
+    "repository": "Tojo58/orinasako_pulse",
+    "solutionFile": "Orinasako.Pulse.slnx",
+    "distributionChannel": "github-release",
+    "sourcePaths": [
+      "src/",
+      "tests/",
+      "docs/",
+      "examples/",
+      ".github/workflows/",
+      "Directory.Build.props",
+      "global.json",
+      "Orinasako.Pulse.slnx",
+      "AGENTS.md",
+      "LICENSE",
+      "README.md"
+    ],
+    "versionSource": {
+      "file": "Directory.Build.props",
+      "kind": "msbuild-property",
+      "property": "Version"
+    },
+    "derivedVersionSources": [],
+    "dependencies": [
+      {
+        "name": "Orinasako Pulse public protocol contract",
+        "paths": [
+          "packages/contracts/storage-agent.protocol.ts"
+        ]
+      }
+    ]
+  }
+}
