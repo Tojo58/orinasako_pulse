@@ -56,7 +56,7 @@ internal sealed class NamedPipeServer(
                 _clientLimit.Release();
                 break;
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or ExternalException)
             {
                 pipe?.Dispose();
                 _clientLimit.Release();

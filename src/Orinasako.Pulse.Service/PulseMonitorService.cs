@@ -63,12 +63,19 @@ public sealed class PulseMonitorService(
     private void StopDeviceNotifications()
     {
         if (!OperatingSystem.IsWindows()) return;
-        try { _watcher?.Stop(); } catch (ManagementException) { }
-        _watcher?.Dispose();
+        StopWatcher(_watcher);
         _watcher = null;
-        try { _volumeWatcher?.Stop(); } catch (ManagementException) { }
-        _volumeWatcher?.Dispose();
+        StopWatcher(_volumeWatcher);
         _volumeWatcher = null;
+    }
+
+    private static void StopWatcher(ManagementEventWatcher? watcher)
+    {
+        if (watcher is null) return;
+        try { watcher.Stop(); }
+        catch (Exception error) when (error is ManagementException or System.Runtime.InteropServices.ExternalException or InvalidOperationException) { }
+        try { watcher.Dispose(); }
+        catch (Exception error) when (error is ManagementException or System.Runtime.InteropServices.ExternalException or InvalidOperationException) { }
     }
 
     private void DeviceChanged()
