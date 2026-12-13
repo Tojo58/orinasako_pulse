@@ -1,4 +1,5 @@
 using System.Management;
+using System.Runtime.Versioning;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -69,6 +70,7 @@ public sealed class PulseMonitorService(
         _volumeWatcher = null;
     }
 
+    [SupportedOSPlatform("windows")]
     private static void StopWatcher(ManagementEventWatcher? watcher)
     {
         if (watcher is null) return;
