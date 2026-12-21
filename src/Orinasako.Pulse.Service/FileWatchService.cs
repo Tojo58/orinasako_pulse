@@ -172,9 +172,9 @@ internal sealed class FileWatchService : BackgroundService
     {
         foreach (var (key, observation) in observations)
         {
-            var missing = observation.Watcher is null ||
-                (!FileSystemInventory.IsNetwork(key.Root) && !Directory.Exists(key.Root));
-            if (!missing) continue;
+            var attached = observation.Watcher is not null;
+            var present = FileSystemInventory.IsNetwork(key.Root) || Directory.Exists(key.Root);
+            if (attached == present) continue;
             Interlocked.Exchange(ref observation.Reattach, 1);
             Interlocked.Exchange(ref observation.Dirty, 1);
         }
