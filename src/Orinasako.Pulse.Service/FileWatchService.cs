@@ -384,8 +384,11 @@ internal sealed class FileWatchService : BackgroundService
         { watcher?.Dispose(); }
     }
 
+    private int disposed;
+
     public override void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         base.Dispose();
         stopping.Cancel();
         stopping.Dispose();
